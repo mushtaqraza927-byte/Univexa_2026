@@ -1,0 +1,111 @@
+import React from 'react';
+import { X } from 'lucide-react';
+import { AuthFlow } from './components/auth/AuthFlow';
+import { CareerPilotView } from './components/career/CareerPilotView';
+import { UnivexaLogo } from './components/common/BrandMark';
+import { CommunityView } from './components/community/CommunityView';
+import { AdminDashboard } from './components/dashboards/AdminDashboard';
+import { CollegeDashboard } from './components/dashboards/CollegeDashboard';
+import { StaffDashboard } from './components/dashboards/StaffDashboard';
+import { StudentDashboard } from './components/dashboards/StudentDashboard';
+import { HomePage } from './components/home/HomePage';
+import { AppStateProvider, useAppState } from './context/AppStateContext';
+
+const ExplorerHeader: React.FC = () => {
+  const { navigateTo } = useAppState();
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 sm:px-6 py-3.5">
+        <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigateTo('login-select')}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Login
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('register', { role: 'student' })}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            Register
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};
+
+const ToastStack: React.FC = () => {
+  const { toasts, dismissToast } = useAppState();
+  if (toasts.length === 0) return null;
+
+  return (
+    <div
+      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"
+      aria-live="polite"
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className="pointer-events-auto flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-lg"
+        >
+          <span>{t.text}</span>
+          <button
+            type="button"
+            onClick={() => dismissToast(t.id)}
+            aria-label="Dismiss notification"
+            className="text-slate-400 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const UnivexaRouter: React.FC = () => {
+  const { page, activeRole } = useAppState();
+
+  return (
+    <>
+      {page === 'home' && <HomePage />}
+      {page === 'login-select' && <AuthFlow mode="select" />}
+      {page === 'login' && <AuthFlow mode="login" />}
+      {page === 'register' && <AuthFlow mode="register" />}
+      {page === 'explorer-community' && (
+        <div className="min-h-screen bg-slate-50">
+          <ExplorerHeader />
+          <CommunityView explorerMode />
+        </div>
+      )}
+      {page === 'explorer-career' && (
+        <div className="min-h-screen bg-slate-50">
+          <ExplorerHeader />
+          <CareerPilotView explorerMode />
+        </div>
+      )}
+      {page === 'dashboard' && (
+        <>
+          {activeRole === 'student' && <StudentDashboard />}
+          {activeRole === 'college' && <CollegeDashboard />}
+          {activeRole === 'staff' && <StaffDashboard />}
+          {activeRole === 'admin' && <AdminDashboard />}
+          {!activeRole && <HomePage />}
+        </>
+      )}
+      <ToastStack />
+    </>
+  );
+};
+
+export default function App() {
+  return (
+    <AppStateProvider>
+      <UnivexaRouter />
+    </AppStateProvider>
+  );
+}

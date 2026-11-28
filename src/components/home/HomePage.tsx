@@ -1,0 +1,544 @@
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  Brain,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Globe,
+  GraduationCap,
+  Mail,
+  Phone,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { UserRole } from '../../types/univexa';
+import { DynamicEcosystemLogo, UnivexaLogo } from '../common/BrandMark';
+
+export const HomePage: React.FC = () => {
+  const { navigateTo, loginAsRole, notify } = useAppState();
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactSent, setContactSent] = useState(false);
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    email: '',
+    college: '',
+    message: '',
+  });
+
+  const handleContactSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactForm.name.trim() || !contactForm.email.includes('@') || !contactForm.message.trim()) {
+      return;
+    }
+    setContactSent(true);
+    notify('Message sent to the Univexa team.');
+  };
+
+  const rolePortals: {
+    role: UserRole;
+    title: string;
+    subtitle: string;
+    highlights: string[];
+    Icon: React.FC<{ className?: string }>;
+  }[] = [
+    {
+      role: 'student',
+      title: 'Student Portal',
+      subtitle: 'Learn, collaborate & prepare',
+      highlights: [
+        'Profile, skills & career goals',
+        'Study materials & communities',
+        'Projects, hackathons & CareerPilot',
+      ],
+      Icon: GraduationCap,
+    },
+    {
+      role: 'college',
+      title: 'College Portal',
+      subtitle: 'Campus governance & outreach',
+      highlights: [
+        'College info & authorized staff',
+        'Events, announcements & resources',
+        'Hackathons & engagement analytics',
+      ],
+      Icon: Building2,
+    },
+    {
+      role: 'staff',
+      title: 'Staff Login',
+      subtitle: 'Faculty mentorship & classes',
+      highlights: [
+        'Class-wise student rosters',
+        'Upload study materials & events',
+        'Track student progress & CareerPilot',
+      ],
+      Icon: UserCheck,
+    },
+    {
+      role: 'admin',
+      title: 'Admin Console',
+      subtitle: 'Platform trust & moderation',
+      highlights: [
+        'Verify colleges & manage roles',
+        'Moderate posts & flagged offers',
+        'Platform analytics & settings',
+      ],
+      Icon: ShieldCheck,
+    },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      {/* Header — Top-left Univexa logo + tagline below, Top-right Login & Register */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8 py-3.5">
+          <div className="shrink-0">
+            <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
+          </div>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
+            <button
+              type="button"
+              onClick={() => navigateTo('explorer-community')}
+              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+            >
+              Community
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('explorer-career')}
+              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+            >
+              Career AI
+            </button>
+            <a
+              href="#role-portals"
+              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+            >
+              Role Portals
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setContactSent(false);
+                setContactOpen(true);
+              }}
+              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+            >
+              Contact Us
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigateTo('login-select')}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('register', { role: 'student' })}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              Register
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        {/* Hero Section: Dynamic Logo -> Univexa -> Proposed Solution -> Two Prominent Action Buttons */}
+        <section className="relative overflow-hidden bg-gradient-to-b from-white via-slate-50 to-slate-100/70 pt-10 pb-16 sm:pt-14 sm:pb-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col items-center text-center">
+              {/* 2. Dynamic Logo */}
+              <DynamicEcosystemLogo
+                onSelectPillar={(pillarId) => {
+                  if (pillarId === 'community') navigateTo('explorer-community');
+                  if (pillarId === 'careers') navigateTo('explorer-career');
+                }}
+              />
+
+              {/* 3. Hero Title & Proposed Solution */}
+              <h1 className="mt-5 font-display text-4xl sm:text-6xl font-extrabold tracking-tight text-slate-950 text-balance">
+                Univexa
+              </h1>
+              <h2 className="mt-2 font-display text-xl sm:text-2xl font-bold tracking-tight text-blue-700">
+                Proposed Solution
+              </h2>
+              <p className="mt-3 max-w-2xl text-base sm:text-lg text-slate-600 leading-relaxed text-balance">
+                One platform. Many colleges. Endless opportunities.
+              </p>
+              <p className="mt-2 max-w-2xl text-sm text-slate-500 leading-relaxed">
+                Students across colleges lack a single platform to collaborate on projects, share
+                study materials, discover events, and access internships. Univexa bridges this gap
+                by uniting campuses in one academic and career ecosystem.
+              </p>
+            </div>
+
+            {/* 4. Main Action Buttons — Two Prominent Feature Cards */}
+            <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch max-w-5xl mx-auto">
+              {/* Button 1: Intercollege Community */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-xs transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+                <div>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                      <Users className="h-6 w-6" />
+                    </div>
+                    <h3 className="font-display text-xl font-bold text-slate-950">
+                      Intercollege Community
+                    </h3>
+                  </div>
+                  <p className="mt-4 text-sm sm:text-[15px] leading-relaxed text-slate-600">
+                    Connect with students from different colleges, build professional networks,
+                    collaborate on projects, share knowledge, and participate in college
+                    communities.
+                  </p>
+                </div>
+
+                <div className="mt-7">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('explorer-community')}
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                  >
+                    Explore Community
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Button 2: Career AI */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-xs transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+                <div>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
+                      <Brain className="h-6 w-6" />
+                    </div>
+                    <h3 className="font-display text-xl font-bold text-slate-950">Career AI</h3>
+                  </div>
+                  <p className="mt-4 text-sm sm:text-[15px] leading-relaxed text-slate-600">
+                    Get AI-powered career guidance, assess your skills, identify skill gaps,
+                    receive personalized learning roadmaps, improve your resume, and prepare for
+                    placements.
+                  </p>
+                </div>
+
+                <div className="mt-7">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('explorer-career')}
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-violet-700 px-6 py-3 text-sm font-semibold text-white hover:bg-violet-800 transition-colors whitespace-nowrap"
+                  >
+                    Start with Career AI
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Role-Wise Access Launchpad */}
+        <section id="role-portals" className="border-t border-slate-200 bg-white py-16">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+                  Built for Every Campus Role
+                </h2>
+                <p className="mt-2 max-w-2xl text-sm sm:text-base text-slate-600">
+                  Dedicated portals for students, colleges, faculty staff, and platform
+                  administrators. Preview any dashboard directly or sign in with your role.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('login-select')}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0"
+              >
+                Choose Login Type
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {rolePortals.map(({ role, title, subtitle, highlights, Icon }) => (
+                <div
+                  key={role}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-5 hover:border-slate-300 hover:bg-white transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-900">
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-display text-base font-bold text-slate-950">{title}</h3>
+                        <p className="text-xs text-slate-500">{subtitle}</p>
+                      </div>
+                    </div>
+
+                    <ul className="mt-4 space-y-2 border-t border-slate-200/80 pt-4 text-xs text-slate-600">
+                      {highlights.map((h) => (
+                        <li key={h} className="flex items-start gap-2">
+                          <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-600" />
+                          <span>{h}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('login', { role })}
+                      className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => loginAsRole(role)}
+                      className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    >
+                      Open Demo
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* 5. Footer */}
+      <footer className="bg-[#0B1E47] text-slate-200">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+            {/* Brand */}
+            <div className="md:col-span-4 space-y-3">
+              <UnivexaLogo showTagline darkSurface onClick={() => navigateTo('home')} />
+              <p className="text-xs text-slate-300 leading-relaxed max-w-xs">
+                Univexa — Connect. Collaborate. Create. A unified platform connecting students,
+                faculty, and colleges across India.
+              </p>
+            </div>
+
+            {/* Features */}
+            <div className="md:col-span-3">
+              <h3 className="font-display text-sm font-bold text-white">Features</h3>
+              <ul className="mt-3 space-y-2 text-sm text-slate-300">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loginAsRole('student');
+                      navigateTo('dashboard', { tab: 'materials' });
+                    }}
+                    className="inline-flex items-center gap-2 hover:text-white transition-colors"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-blue-300" />
+                    Study Materials
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('explorer-community')}
+                    className="inline-flex items-center gap-2 hover:text-white transition-colors"
+                  >
+                    <Users className="h-3.5 w-3.5 text-blue-300" />
+                    Community
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loginAsRole('student');
+                      navigateTo('dashboard', { tab: 'opportunities' });
+                    }}
+                    className="inline-flex items-center gap-2 hover:text-white transition-colors"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-blue-300" />
+                    Events &amp; Hackathons
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('explorer-career')}
+                    className="inline-flex items-center gap-2 hover:text-white transition-colors"
+                  >
+                    <GraduationCap className="h-3.5 w-3.5 text-blue-300" />
+                    Placements
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* Contact Us */}
+            <div className="md:col-span-3">
+              <h3 className="font-display text-sm font-bold text-white">Contact Us</h3>
+              <ul className="mt-3 space-y-2.5 text-sm text-slate-300">
+                <li className="flex items-center gap-2">
+                  <Mail className="h-3.5 w-3.5 text-blue-300 shrink-0" />
+                  <a href="mailto:support@univexa.in" className="hover:text-white transition-colors">
+                    support@univexa.in
+                  </a>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Phone className="h-3.5 w-3.5 text-blue-300 shrink-0" />
+                  <span className="tabular-nums">+91 98765 43210</span>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContactSent(false);
+                      setContactOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 text-blue-300 hover:text-white transition-colors"
+                  >
+                    <Globe className="h-3.5 w-3.5 shrink-0" />
+                    Contact Page
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* Copyright */}
+            <div className="md:col-span-2 md:text-right">
+              <p className="text-sm font-medium text-white">© 2026 Univexa.</p>
+              <p className="mt-1 text-xs text-slate-400">All rights reserved.</p>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* Contact Page Modal */}
+      {contactOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="contact-modal-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h2 id="contact-modal-title" className="font-display text-lg font-bold text-slate-950">
+                  Contact Univexa
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Campus onboarding, placement partnerships, or student support.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setContactOpen(false)}
+                aria-label="Close contact dialog"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {contactSent ? (
+              <div className="py-8 text-center space-y-3">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
+                <h3 className="font-display text-base font-bold text-slate-950">
+                  Inquiry Received
+                </h3>
+                <p className="text-sm text-slate-600">
+                  Thank you, {contactForm.name}. Our campus onboarding team will reply to{' '}
+                  {contactForm.email} within 24 hours.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(false)}
+                  className="mt-2 rounded-lg bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleContactSubmit} className="mt-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={contactForm.name}
+                      onChange={(e) => setContactForm((p) => ({ ...p, name: e.target.value }))}
+                      placeholder="Ravi Kumar"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={contactForm.email}
+                      onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))}
+                      placeholder="you@college.edu.in"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    College / Organization
+                  </label>
+                  <input
+                    type="text"
+                    value={contactForm.college}
+                    onChange={(e) => setContactForm((p) => ({ ...p, college: e.target.value }))}
+                    placeholder="ABC Engineering College"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Message
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={contactForm.message}
+                    onChange={(e) => setContactForm((p) => ({ ...p, message: e.target.value }))}
+                    placeholder="How can we help your campus or student chapter?"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-2">
+                  <span className="text-xs text-slate-500">support@univexa.in · +91 98765 43210</span>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Send Message
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
