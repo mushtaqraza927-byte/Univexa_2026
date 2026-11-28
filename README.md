@@ -120,7 +120,7 @@ Students across different colleges often lack a centralized platform to collabor
 
 ## Contact
 
-- **Email**: support@univexa.in
-- **Phone**: +91 98765 43210
+- **Email**: mushtaqraza927@gmail.com
+- **Phone**: +91 9480125192
 
 © 2026 Univexa. All rights reserved.
