@@ -1,4 +1,5 @@
 import {
+  ActivityLogEntry,
   AuthorizedStaff,
   ClassStudentRecord,
   CollegeAnnouncement,
@@ -13,576 +14,68 @@ import {
   PlatformUserRecord,
   ProjectListing,
   ReportedItem,
+  StaffProfile,
   StudentProfile,
   StudyMaterial,
   SuspiciousOpportunity,
 } from '../types/univexa';
 
 export const INITIAL_STUDENT_PROFILE: StudentProfile = {
-  name: 'Ravi Kumar',
-  email: 'ravi.kumar@abccollege.edu.in',
-  college: 'ABC Engineering College',
-  branch: 'B.Tech Computer Science & Engineering',
-  semester: 'Semester 6',
-  rollNo: '23CSE042',
-  cgpa: '8.74',
-  bio: 'Full-stack builder focused on React, TypeScript, and applied ML. Looking for intercollege hackathon teammates for Smart India Hackathon 2026.',
-  skills: [
-    { name: 'React & TypeScript', level: 'Advanced' },
-    { name: 'Node.js & Express', level: 'Intermediate' },
-    { name: 'Data Structures & Algorithms', level: 'Intermediate' },
-    { name: 'Python & Scikit-Learn', level: 'Beginner' },
-    { name: 'SQL & PostgreSQL', level: 'Intermediate' },
-  ],
-  goals: [
-    {
-      id: 'g-1',
-      title: 'Full-Stack Software Engineer Internship',
-      targetCompany: 'Product SaaS & Fintech Companies',
-      timeline: 'Summer 2026',
-      progress: 72,
-    },
-    {
-      id: 'g-2',
-      title: 'Complete 250 DSA Problems (Graphs & DP)',
-      targetCompany: 'Campus Placement Readiness',
-      timeline: 'Nov 2026',
-      progress: 58,
-    },
-  ],
+  name: '',
+  email: '',
+  college: '',
+  branch: '',
+  semester: '',
+  rollNo: '',
+  cgpa: '',
+  bio: '',
+  skills: [],
+  goals: [],
 };
 
-export const INITIAL_STUDY_MATERIALS: StudyMaterial[] = [
-  {
-    id: 'sm-1',
-    title: 'Data Structures & Algorithms Complete Revision Pack',
-    subject: 'Data Structures & Algorithms',
-    semester: 'Semester 4',
-    college: 'BITS Pilani',
-    author: 'Sneha Reddy',
-    authorRole: 'Student',
-    resourceType: 'PDF Notes',
-    uploadedAt: 'Oct 18, 2026',
-    downloads: 1284,
-    approved: true,
-    summary: 'Covers trees, tries, segment trees, dynamic programming patterns, and 45 solved interview questions.',
-  },
-  {
-    id: 'sm-2',
-    title: 'Operating Systems: Deadlocks, Paging & Scheduling Lab Manual',
-    subject: 'Operating Systems',
-    semester: 'Semester 5',
-    college: 'ABC Engineering College',
-    author: 'Prof. Ananya Sharma',
-    authorRole: 'Staff',
-    resourceType: 'Lab Manual',
-    uploadedAt: 'Oct 20, 2026',
-    downloads: 642,
-    approved: true,
-    summary: 'Step-by-step C/Linux lab exercises covering Banker’s algorithm, virtual memory simulation, and POSIX threads.',
-  },
-  {
-    id: 'sm-3',
-    title: 'Database Management Systems Previous 5-Year Question Bank',
-    subject: 'DBMS',
-    semester: 'Semester 5',
-    college: 'NIT Surathkal',
-    author: 'Academic Cell',
-    authorRole: 'College',
-    resourceType: 'Question Bank',
-    uploadedAt: 'Oct 14, 2026',
-    downloads: 910,
-    approved: true,
-    summary: 'Normalization (1NF to BCNF), B+ Tree indexing problems, transaction serializability, and SQL query sets.',
-  },
-  {
-    id: 'sm-4',
-    title: 'Machine Learning Math Foundations: Linear Algebra & Gradients',
-    subject: 'Machine Learning',
-    semester: 'Semester 6',
-    college: 'VIT Chennai',
-    author: 'Amit Verma',
-    authorRole: 'Student',
-    resourceType: 'Slide Deck',
-    uploadedAt: 'Oct 22, 2026',
-    downloads: 488,
-    approved: false,
-    summary: 'Visual derivations of SVD, eigenvalues, logistic regression loss surfaces, and backpropagation.',
-  },
-];
+export const INITIAL_STAFF_PROFILE: StaffProfile = {
+  name: '',
+  email: '',
+  department: '',
+  college: '',
+};
 
-export const INITIAL_COMMUNITY_POSTS: CommunityPost[] = [
-  {
-    id: 'cp-1',
-    author: 'Priya Sharma',
-    college: 'SRM College',
-    category: 'Projects',
-    content:
-      'Looking for two teammates (one backend Node/Go engineer and one UI designer) for an intercollege hackathon project building a real-time campus bus & lab availability tracker.',
-    tags: ['MERN', 'Project', 'Teammate'],
-    createdAt: '2 hours ago',
-    likes: 18,
-    comments: [
-      {
-        id: 'c-101',
-        author: 'Karthik Rao',
-        college: 'RV College of Engineering',
-        text: 'Interested! I have built REST + WebSocket backends with Express and PostgreSQL.',
-        createdAt: '1 hour ago',
-      },
-    ],
-  },
-  {
-    id: 'cp-2',
-    author: 'Amit Verma',
-    college: 'VIT Chennai',
-    category: 'Discussions',
-    content:
-      'Just finished the CareerPilot AI & Placement Readiness workshop. The skill-gap breakdown flagged system design basics as my biggest gap—starting a 4-week study sprint tonight if anyone wants to join!',
-    tags: ['Career', 'SystemDesign', 'PlacementPrep'],
-    createdAt: '5 hours ago',
-    likes: 29,
-    comments: [],
-  },
-  {
-    id: 'cp-3',
-    author: 'Sneha Reddy',
-    college: 'BITS Pilani',
-    category: 'Colleges',
-    content:
-      'Uploaded clean handwritten notes + solved DP patterns for Data Structures and Algorithms under Study Materials. Hope it helps everyone prepping for mid-sem exams and internships!',
-    tags: ['DSA', 'StudyNotes', 'CampusShare'],
-    createdAt: '8 hours ago',
-    likes: 41,
-    comments: [],
-  },
-];
+export const INITIAL_STUDY_MATERIALS: StudyMaterial[] = [];
 
-export const INITIAL_COMMUNITIES: CommunityGroup[] = [
-  {
-    id: 'cg-1',
-    name: 'React.js & Web Development',
-    membersCount: 12400,
-    category: 'Engineering',
-    description: 'Frontend architecture, TypeScript patterns, and full-stack student builds.',
-    joined: true,
-  },
-  {
-    id: 'cg-2',
-    name: 'Data Science & Applied AI',
-    membersCount: 9800,
-    category: 'AI & Data',
-    description: 'Kaggle study jams, PyTorch notebooks, and ML paper reading circles.',
-    joined: false,
-  },
-  {
-    id: 'cg-3',
-    name: 'UI/UX Design Guild',
-    membersCount: 6200,
-    category: 'Design',
-    description: 'Design critiques, Figma systems, and hackathon product prototyping.',
-    joined: false,
-  },
-  {
-    id: 'cg-4',
-    name: 'Competitive Programming',
-    membersCount: 8700,
-    category: 'Algorithms',
-    description: 'Daily Codeforces/LeetCode discussions and ICPC regional prep.',
-    joined: true,
-  },
-  {
-    id: 'cg-5',
-    name: 'Intercollege Placement Hub',
-    membersCount: 15100,
-    category: 'Careers',
-    description: 'Resume reviews, off-campus referral threads, and interview experiences.',
-    joined: false,
-  },
-];
+export const INITIAL_COMMUNITY_POSTS: CommunityPost[] = [];
 
-export const INITIAL_PROJECTS: ProjectListing[] = [
-  {
-    id: 'pr-1',
-    title: 'CampusGrid — Decentralized Lab & Equipment Booking',
-    lead: 'Priya Sharma',
-    college: 'SRM College',
-    domain: 'Web Platform',
-    lookingFor: ['Backend Developer', 'UI Designer'],
-    techStack: ['React', 'TypeScript', 'PostgreSQL'],
-    teamSize: '2 / 4 members',
-    description: 'Allows engineering labs across partner colleges to share 3D printers, oscilloscopes, and GPU rigs.',
-  },
-  {
-    id: 'pr-2',
-    title: 'KrishiSense — Edge Crop Disease Classifier',
-    lead: 'Arjun Nair',
-    college: 'NIT Calicut',
-    domain: 'Machine Learning',
-    lookingFor: ['ML Engineer', 'Mobile Developer'],
-    techStack: ['Python', 'TensorFlow Lite', 'Flutter'],
-    teamSize: '3 / 4 members',
-    description: 'Offline-first mobile diagnostics for regional farmers built for Smart India Hackathon.',
-  },
-  {
-    id: 'pr-3',
-    title: 'ExamPulse — Peer Mock Interview Room',
-    lead: 'Meera Iyer',
-    college: 'ABC Engineering College',
-    domain: 'EdTech',
-    lookingFor: ['Frontend Engineer'],
-    techStack: ['Next.js', 'WebRTC', 'Tailwind CSS'],
-    teamSize: '2 / 3 members',
-    description: 'Pair-programming and timed mock technical interviews matched by target company.',
-  },
-];
+export const INITIAL_COMMUNITIES: CommunityGroup[] = [];
 
-export const INITIAL_EVENTS: EventHackathon[] = [
-  {
-    id: 'ev-1',
-    title: 'AI & Web Development Hackathon 2026',
-    organizer: 'ABC Engineering College',
-    type: 'Hackathon',
-    date: 'Oct 25, 2026',
-    mode: 'Online · 36 Hours',
-    registrations: 320,
-    capacity: 500,
-    prizeOrOutcome: '₹1,50,000 Prize Pool + Pre-Placement Interviews',
-    registered: false,
-    description: 'Build practical tools solving campus collaboration, accessibility, or civic productivity challenges.',
-  },
-  {
-    id: 'ev-2',
-    title: 'Career Guidance Webinar: Cracking Product Engineering Roles',
-    organizer: 'Univexa Placement Cell',
-    type: 'Webinar',
-    date: 'Oct 28, 2026',
-    mode: 'Online · Live Q&A',
-    registrations: 615,
-    capacity: 1000,
-    prizeOrOutcome: 'Verified Attendance Certificate',
-    registered: true,
-    description: 'Senior engineers break down resume screening, system design expectations, and portfolio projects.',
-  },
-  {
-    id: 'ev-3',
-    title: 'Tech Talk: Building Student Startups from Dorm Rooms',
-    organizer: 'SRM Innovation Lab',
-    type: 'Tech Talk',
-    date: 'Nov 05, 2026',
-    mode: 'Main Auditorium · Hybrid',
-    registrations: 190,
-    capacity: 300,
-    prizeOrOutcome: 'Seed Mentorship Office Hours',
-    registered: false,
-    description: 'Founders share early product validation, campus distribution, and balancing coursework.',
-  },
-  {
-    id: 'ev-4',
-    title: 'Intercollege Cloud & DevOps Bootcamp',
-    organizer: 'Prof. Ananya Sharma (CSE Dept.)',
-    type: 'Workshop',
-    date: 'Nov 12, 2026',
-    mode: 'Seminar Hall B · Hands-on',
-    registrations: 145,
-    capacity: 180,
-    prizeOrOutcome: 'Lab Credits + Deployment Sandbox',
-    registered: false,
-    description: 'Hands-on Docker, CI/CD pipelines, and cloud observability workshop for Semester 5 & 6 students.',
-  },
-];
+export const INITIAL_PROJECTS: ProjectListing[] = [];
 
-export const INITIAL_PLACEMENTS: PlacementOpportunity[] = [
-  {
-    id: 'pl-1',
-    company: 'Zoho Corporation',
-    role: 'Software Developer Intern',
-    type: 'Internship',
-    location: 'Chennai (Hybrid)',
-    stipendOrCtc: '₹35,000 / month',
-    deadline: 'Nov 04, 2026',
-    minCgpa: '7.5+',
-    requiredSkills: ['Data Structures & Algorithms', 'Java / C++', 'SQL'],
-    verified: true,
-  },
-  {
-    id: 'pl-2',
-    company: 'TCS Digital',
-    role: 'Systems Engineer — Full-Stack',
-    type: 'Full-Time Placement',
-    location: 'Bengaluru / Hyderabad',
-    stipendOrCtc: '₹7.5 LPA',
-    deadline: 'Nov 10, 2026',
-    minCgpa: '7.0+',
-    requiredSkills: ['React & TypeScript', 'Node.js & Express', 'SQL & PostgreSQL'],
-    verified: true,
-  },
-  {
-    id: 'pl-3',
-    company: 'Razorpay',
-    role: 'Frontend Engineering Intern',
-    type: 'Internship',
-    location: 'Bengaluru',
-    stipendOrCtc: '₹55,000 / month',
-    deadline: 'Nov 18, 2026',
-    minCgpa: '8.0+',
-    requiredSkills: ['React & TypeScript', 'Web Performance', 'REST APIs'],
-    verified: true,
-  },
-];
+export const INITIAL_EVENTS: EventHackathon[] = [];
+
+export const INITIAL_PLACEMENTS: PlacementOpportunity[] = [];
 
 export const INITIAL_COLLEGE_PROFILE: CollegeProfile = {
-  name: 'ABC Engineering College',
-  code: 'AISHE-C-41982',
-  location: 'Bengaluru, Karnataka',
-  accreditation: 'NAAC A+ · NBA Accredited',
-  website: 'https://abccollege.edu.in',
-  placementEmail: 'placements@abccollege.edu.in',
-  departments: ['Computer Science & Engineering', 'Information Technology', 'Electronics & Communication', 'AI & Data Science'],
-  about: 'Autonomous engineering institution committed to interdisciplinary research, industry mentorship, and intercollege technical collaboration.',
+  name: '',
+  code: '',
+  location: '',
+  accreditation: '',
+  website: '',
+  placementEmail: '',
+  departments: [],
+  about: '',
 };
 
-export const INITIAL_AUTHORIZED_STAFF: AuthorizedStaff[] = [
-  {
-    id: 'st-1',
-    name: 'Prof. Ananya Sharma',
-    email: 'ananya.sharma@abccollege.edu.in',
-    department: 'Computer Science & Engineering',
-    assignedClasses: ['CSE Sem 5 - Sec A', 'CSE Sem 6 - Sec B'],
-    designation: 'Associate Professor',
-    status: 'Active',
-  },
-  {
-    id: 'st-2',
-    name: 'Dr. Vikramaditya Menon',
-    email: 'v.menon@abccollege.edu.in',
-    department: 'AI & Data Science',
-    assignedClasses: ['AIDS Sem 5 - Sec A', 'CSE Sem 7 - Electives'],
-    designation: 'Head of Department',
-    status: 'Active',
-  },
-  {
-    id: 'st-3',
-    name: 'Prof. Neha Kulkarni',
-    email: 'neha.kulkarni@abccollege.edu.in',
-    department: 'Information Technology',
-    assignedClasses: ['IT Sem 3 - Sec A'],
-    designation: 'Assistant Professor',
-    status: 'Active',
-  },
-];
+export const INITIAL_AUTHORIZED_STAFF: AuthorizedStaff[] = [];
 
-export const INITIAL_ANNOUNCEMENTS: CollegeAnnouncement[] = [
-  {
-    id: 'an-1',
-    title: 'College Tech Fest 2026 — Team Registrations Open',
-    category: 'General',
-    date: 'Oct 15, 2026',
-    author: 'Dean Student Affairs',
-    summary: 'Intercollege teams of up to 4 members can register for coding, robotics, and product design tracks.',
-  },
-  {
-    id: 'an-2',
-    title: 'Campus Placement Drive — TCS Digital & Prime',
-    category: 'Placements',
-    date: 'Oct 12, 2026',
-    author: 'Training & Placement Cell',
-    summary: 'Eligible final-year and pre-final students must update their CareerPilot resumes before Oct 30.',
-  },
-  {
-    id: 'an-3',
-    title: 'Workshop on Applied AI & Data Science Pipelines',
-    category: 'Workshops',
-    date: 'Oct 10, 2026',
-    author: 'CSE Department',
-    summary: 'Two-day hands-on lab covering feature engineering, model evaluation, and deployment.',
-  },
-];
+export const INITIAL_ANNOUNCEMENTS: CollegeAnnouncement[] = [];
 
-export const INITIAL_CLASS_STUDENTS: ClassStudentRecord[] = [
-  {
-    id: 'cs-1',
-    rollNo: '23CSE042',
-    name: 'Ravi Kumar',
-    classSection: 'CSE Sem 6 - Sec B',
-    attendancePct: 91,
-    cgpa: 8.74,
-    assignmentsDone: 9,
-    assignmentsTotal: 10,
-    careerReadinessPct: 78,
-    hackathonsJoined: 3,
-    skills: ['React', 'TypeScript', 'Node.js', 'DSA'],
-    mentorNote: 'Strong frontend architecture; advised to practice graph DP problems.',
-  },
-  {
-    id: 'cs-2',
-    rollNo: '23CSE019',
-    name: 'Diya Deshmukh',
-    classSection: 'CSE Sem 6 - Sec B',
-    attendancePct: 95,
-    cgpa: 9.18,
-    assignmentsDone: 10,
-    assignmentsTotal: 10,
-    careerReadinessPct: 88,
-    hackathonsJoined: 4,
-    skills: ['Python', 'PyTorch', 'FastAPI', 'SQL'],
-    mentorNote: 'Leading the college AI reading group; ready for summer research internships.',
-  },
-  {
-    id: 'cs-3',
-    rollNo: '23CSE055',
-    name: 'Rohan Malhotra',
-    classSection: 'CSE Sem 5 - Sec A',
-    attendancePct: 76,
-    cgpa: 7.42,
-    assignmentsDone: 7,
-    assignmentsTotal: 10,
-    careerReadinessPct: 54,
-    hackathonsJoined: 1,
-    skills: ['Java', 'HTML/CSS', 'MySQL'],
-    mentorNote: 'Needs consistent lab attendance and structured DSA practice.',
-  },
-  {
-    id: 'cs-4',
-    rollNo: '23CSE008',
-    name: 'Aisha Siddiqui',
-    classSection: 'CSE Sem 5 - Sec A',
-    attendancePct: 89,
-    cgpa: 8.55,
-    assignmentsDone: 9,
-    assignmentsTotal: 10,
-    careerReadinessPct: 74,
-    hackathonsJoined: 2,
-    skills: ['C++', 'Docker', 'Linux', 'React'],
-    mentorNote: 'Great progress in OS lab assignments; recommended Cloud Bootcamp.',
-  },
-];
+export const INITIAL_CLASS_STUDENTS: ClassStudentRecord[] = [];
 
-export const INITIAL_PENDING_COLLEGES: PendingCollege[] = [
-  {
-    id: 'pc-1',
-    name: 'Green Valley College of Engineering',
-    location: 'Bengaluru',
-    appliedOn: 'Oct 18, 2026',
-    aisheCode: 'AISHE-C-50912',
-    officialEmail: 'registrar@greenvalley.edu.in',
-    status: 'Pending',
-  },
-  {
-    id: 'pc-2',
-    name: 'Sunrise Institute of Technology',
-    location: 'Hyderabad',
-    appliedOn: 'Oct 17, 2026',
-    aisheCode: 'AISHE-C-48821',
-    officialEmail: 'admin@sunriseinst.edu.in',
-    status: 'Pending',
-  },
-  {
-    id: 'pc-3',
-    name: 'National College of Science & Tech',
-    location: 'Chennai',
-    appliedOn: 'Oct 16, 2026',
-    aisheCode: 'AISHE-C-39104',
-    officialEmail: 'dean@nationaltech.edu.in',
-    status: 'Pending',
-  },
-];
+export const INITIAL_PENDING_COLLEGES: PendingCollege[] = [];
 
-export const INITIAL_PLATFORM_USERS: PlatformUserRecord[] = [
-  {
-    id: 'u-1',
-    name: 'Ravi Kumar',
-    email: 'ravi.kumar@abccollege.edu.in',
-    role: 'student',
-    organization: 'ABC Engineering College',
-    status: 'Active',
-    joinedOn: 'Aug 12, 2026',
-  },
-  {
-    id: 'u-2',
-    name: 'Prof. Ananya Sharma',
-    email: 'ananya.sharma@abccollege.edu.in',
-    role: 'staff',
-    organization: 'ABC Engineering College',
-    status: 'Active',
-    joinedOn: 'Jul 03, 2026',
-  },
-  {
-    id: 'u-3',
-    name: 'ABC Engineering College Admin',
-    email: 'admin@abccollege.edu.in',
-    role: 'college',
-    organization: 'ABC Engineering College',
-    status: 'Active',
-    joinedOn: 'Jun 15, 2026',
-  },
-  {
-    id: 'u-4',
-    name: 'Priya Sharma',
-    email: 'priya.s@srmcollege.edu.in',
-    role: 'student',
-    organization: 'SRM College',
-    status: 'Active',
-    joinedOn: 'Sep 02, 2026',
-  },
-  {
-    id: 'u-5',
-    name: 'Karan Verma',
-    email: 'karan.v99@external.org',
-    role: 'student',
-    organization: 'Unverified Campus',
-    status: 'Suspended',
-    joinedOn: 'Oct 11, 2026',
-  },
-];
+export const INITIAL_PLATFORM_USERS: PlatformUserRecord[] = [];
 
-export const INITIAL_REPORTED_ITEMS: ReportedItem[] = [
-  {
-    id: 'rep-1',
-    title: 'Inappropriate Comment in Placement Thread',
-    category: 'Post',
-    reportedBy: 'Meera Iyer',
-    reason: 'Abusive language / off-topic spam',
-    date: 'Oct 18, 2026',
-    targetAuthor: 'AnonymousUser_41',
-    excerpt: 'Repeatedly posting promotional Telegram links inside the DSA study group.',
-    status: 'Open',
-  },
-  {
-    id: 'rep-2',
-    title: 'Unverified PDF Notes With Broken External Ads',
-    category: 'Study Resource',
-    reportedBy: 'Prof. Ananya Sharma',
-    reason: 'Misleading download redirect',
-    date: 'Oct 17, 2026',
-    targetAuthor: 'Karan Verma',
-    excerpt: 'Uploaded document contains paywall redirect instead of OS notes.',
-    status: 'Open',
-  },
-];
+export const INITIAL_REPORTED_ITEMS: ReportedItem[] = [];
 
-export const INITIAL_SUSPICIOUS_OPPORTUNITIES: SuspiciousOpportunity[] = [
-  {
-    id: 'so-1',
-    title: 'Guaranteed MNC Internship — Pay ₹1,999 Training Fee',
-    source: 'External Recruiter Post',
-    flagReason: 'Requests upfront registration fee from students',
-    submittedOn: 'Oct 18, 2026',
-    externalUrl: 'https://fast-intern-verify.example/apply',
-    riskLevel: 'High',
-    status: 'Under Review',
-  },
-  {
-    id: 'so-2',
-    title: 'Global AI Summit Campus Ambassador (Unverified Domain)',
-    source: 'Community Link',
-    flagReason: 'Domain mismatch & requests personal Aadhaar upload',
-    submittedOn: 'Oct 16, 2026',
-    externalUrl: 'https://campus-ambassador-portal.example',
-    riskLevel: 'High',
-    status: 'Under Review',
-  },
-];
+export const INITIAL_SUSPICIOUS_OPPORTUNITIES: SuspiciousOpportunity[] = [];
 
 export const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   autoVerifyAishe: false,
@@ -593,26 +86,6 @@ export const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   maintenanceBanner: '',
 };
 
-export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'n-1',
-    title: 'AI & Web Development Hackathon starts Oct 25',
-    detail: 'Team submissions open in the Events & Hackathons tab.',
-    time: '1h ago',
-    read: false,
-  },
-  {
-    id: 'n-2',
-    title: 'New Operating Systems Lab Manual uploaded',
-    detail: 'Prof. Ananya Sharma shared Semester 5 lab exercises.',
-    time: '3h ago',
-    read: false,
-  },
-  {
-    id: 'n-3',
-    title: 'CareerPilot Resume Checklist ready',
-    detail: '3 skill-gap recommendations generated for your Full-Stack goal.',
-    time: '1d ago',
-    read: true,
-  },
-];
+export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
+
+export const INITIAL_ACTIVITY_LOGS: ActivityLogEntry[] = [];

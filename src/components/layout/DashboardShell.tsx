@@ -48,7 +48,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
     logout,
     notifications,
     markAllNotificationsRead,
-    resetDemoData,
+    clearWorkspaceData,
     navigateTo,
     platformSettings,
   } = useAppState();
@@ -59,12 +59,15 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const initials = userName
-    .split(' ')
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const initials =
+    userName
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || roleLabel.slice(0, 2).toUpperCase();
 
   const renderSidebarLinks = (closeOnClick = false) => (
     <div className="flex flex-1 flex-col justify-between px-3 py-4">
@@ -222,21 +225,27 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                     </button>
                   </div>
                   <div className="mt-2 divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                    {notifications.map((n) => (
-                      <div key={n.id} className="py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <p
-                            className={`text-xs font-semibold ${
-                              n.read ? 'text-slate-600' : 'text-slate-950'
-                            }`}
-                          >
-                            {n.title}
-                          </p>
-                          <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
+                    {notifications.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        No notifications yet.
+                      </p>
+                    ) : (
+                      notifications.map((n) => (
+                        <div key={n.id} className="py-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p
+                              className={`text-xs font-semibold ${
+                                n.read ? 'text-slate-600' : 'text-slate-950'
+                              }`}
+                            >
+                              {n.title}
+                            </p>
+                            <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">{n.detail}</p>
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-500">{n.detail}</p>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -298,12 +307,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                     type="button"
                     onClick={() => {
                       setProfileOpen(false);
-                      resetDemoData();
+                      clearWorkspaceData();
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Reset Demo Data
+                    Clear Saved Data
                   </button>
                   <button
                     type="button"

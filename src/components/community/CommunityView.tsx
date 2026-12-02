@@ -21,8 +21,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
     communityPosts,
     communities,
     studentProfile,
+    staffProfile,
+    collegeProfile,
     activeRole,
     createCommunityPost,
+    createCommunityGroup,
     toggleLikePost,
     addCommentToPost,
     toggleJoinCommunity,
@@ -35,19 +38,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const [composerOpen, setComposerOpen] = useState(false);
   const [newContent, setNewContent] = useState('');
   const [newCategory, setNewCategory] = useState<CommunityPost['category']>('Discussions');
-  const [newTags, setNewTags] = useState('Projects, Collaboration');
+  const [newTags, setNewTags] = useState('');
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
 
+  const [groupFormOpen, setGroupFormOpen] = useState(false);
+  const [groupForm, setGroupForm] = useState({
+    name: '',
+    category: 'Technical',
+    description: '',
+  });
+
   const authorName =
     activeRole === 'staff'
-      ? 'Prof. Ananya Sharma'
+      ? staffProfile.name.trim() || 'Faculty Member'
       : activeRole === 'college'
-      ? 'ABC Engineering College'
-      : studentProfile.name;
+      ? collegeProfile.name.trim() || 'College Admin'
+      : activeRole === 'admin'
+      ? 'Platform Admin'
+      : studentProfile.name.trim() || 'Student Member';
 
   const authorCollege =
-    activeRole === 'college' ? 'Verified Institution' : studentProfile.college;
+    activeRole === 'college'
+      ? collegeProfile.name.trim() || 'Verified Institution'
+      : activeRole === 'staff'
+      ? staffProfile.college.trim() || collegeProfile.name.trim() || 'Campus Faculty'
+      : activeRole === 'admin'
+      ? 'Univexa'
+      : studentProfile.college.trim() || 'Campus Network';
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -78,7 +96,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       tags: parsedTags.length > 0 ? parsedTags : ['Intercollege'],
     });
     setNewContent('');
+    setNewTags('');
     setComposerOpen(false);
+  };
+
+  const handleCreateGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!groupForm.name.trim()) return;
+    createCommunityGroup({
+      name: groupForm.name.trim(),
+      category: groupForm.category.trim() || 'General',
+      description: groupForm.description.trim() || 'Intercollege discussion and peer collaboration circle.',
+    });
+    setGroupForm({ name: '', category: 'Technical', description: '' });
+    setGroupFormOpen(false);
   };
 
   const handleAddComment = (postId: string) => {
@@ -221,7 +252,22 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
           )}
 
           {/* Posts List */}
-          {filteredPosts.length === 0 ? (
+          {communityPosts.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-900">No community posts yet</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Start the first intercollege discussion, project call, or question thread.
+              </p>
+              <button
+                type="button"
+                onClick={() => setComposerOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create First Post
+              </button>
+            </div>
+          ) : filteredPosts.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
               <p className="text-sm font-semibold text-slate-900">No community posts match your filter</p>
               <p className="mt-1 text-xs text-slate-500">
@@ -242,6 +288,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
             <div className="space-y-4">
               {filteredPosts.map((post) => {
                 const isExpanded = Boolean(expandedComments[post.id]);
+                const postInitials =
+                  post.author
+                    .trim()
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase() || 'U';
                 return (
                   <article
                     key={post.id}
@@ -251,11 +306,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 font-display text-xs font-bold text-white">
-                          {post.author
-                            .split(' ')
-                            .map((n) => n[0])
-                            .slice(0, 2)
-                            .join('')}
+                          {postInitials}
                         </div>
                         <div>
                           <h3 className="text-sm font-semibold text-slate-950">{post.author}</h3>
@@ -363,46 +414,110 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
           )}
         </div>
 
-        {/* Popular Communities Sidebar */}
+        {/* Communities Sidebar */}
         <aside className="lg:col-span-4 space-y-5">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-slate-950">
-                Popular Communities
-              </h2>
-              <Users className="h-4 w-4 text-slate-400" />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-slate-400" />
+                <h2 className="font-display text-base font-bold text-slate-950">
+                  Communities
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupFormOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New
+              </button>
             </div>
             <p className="mt-1 text-xs text-slate-500">
               Cross-campus circles for technical prep, projects, and placements.
             </p>
 
-            <div className="mt-4 divide-y divide-slate-100">
-              {communities.map((group) => (
-                <div key={group.id} className="py-3.5 first:pt-0 last:pb-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        {group.category} · {group.membersCount.toLocaleString()} members
-                      </p>
-                      <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                        {group.description}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleJoinCommunity(group.id)}
-                      className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                        group.joined
-                          ? 'border border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200'
-                          : 'bg-blue-600 text-white hover:bg-blue-700'
-                      }`}
-                    >
-                      {group.joined ? 'Joined' : 'Join'}
-                    </button>
-                  </div>
+            {groupFormOpen && (
+              <form
+                onSubmit={handleCreateGroup}
+                className="mt-4 rounded-lg border border-blue-200 bg-slate-50 p-3.5 space-y-2.5"
+              >
+                <input
+                  type="text"
+                  required
+                  value={groupForm.name}
+                  onChange={(e) => setGroupForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Community name"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={groupForm.category}
+                  onChange={(e) => setGroupForm((p) => ({ ...p, category: e.target.value }))}
+                  placeholder="Category (e.g. Technical, Design)"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={groupForm.description}
+                  onChange={(e) => setGroupForm((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Short description..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGroupFormOpen(false)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Create
+                  </button>
                 </div>
-              ))}
+              </form>
+            )}
+
+            <div className="mt-4 divide-y divide-slate-100">
+              {communities.length === 0 ? (
+                <div className="py-6 text-center">
+                  <p className="text-xs font-medium text-slate-700">No communities created yet.</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Create a campus circle to gather peers around shared subjects or projects.
+                  </p>
+                </div>
+              ) : (
+                communities.map((group) => (
+                  <div key={group.id} className="py-3.5 first:pt-0 last:pb-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {group.category} · {group.membersCount.toLocaleString()} members
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                          {group.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleJoinCommunity(group.id)}
+                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          group.joined
+                            ? 'border border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
+                        }`}
+                      >
+                        {group.joined ? 'Joined' : 'Join'}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </aside>

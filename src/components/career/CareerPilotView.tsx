@@ -161,25 +161,7 @@ const CAREER_TRACKS: CareerTrack[] = [
   },
 ];
 
-const INITIAL_CHAT: ChatMessage[] = [
-  {
-    id: 'm-1',
-    sender: 'assistant',
-    title: 'CareerPilot Roadmap Preview — Data Science & Engineering',
-    body: 'Based on your current skills and semester goals, here is a structured placement-ready plan you can customize or inspect across tabs:',
-    bullets: [
-      '1. Foundation (1–2 months): Python, data structures, Linear Algebra, Probability, and SQL.',
-      '2. Data Analysis (2–3 months): Pandas, NumPy, Matplotlib, and exploratory dashboards.',
-      '3. Machine Learning (3–4 months): Scikit-Learn, feature engineering, and model tuning.',
-      '4. Advanced & Portfolio (4–6 months): PyTorch, deployment APIs, and 2 intercollege projects.',
-    ],
-    sources: [
-      'Scikit-Learn Official Documentation',
-      'Fast.ai Deep Learning Curriculum',
-      'NPTEL Machine Learning Lectures',
-    ],
-  },
-];
+const INITIAL_CHAT: ChatMessage[] = [];
 
 export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
   explorerMode = false,
@@ -199,12 +181,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
     });
     return map;
   });
-  const [completedMilestones, setCompletedMilestones] = useState<Record<string, boolean>>({
-    '1. Core Foundations & DSA-0': true,
-  });
-  const [resumeDraft, setResumeDraft] = useState(
-    'Built a college web app using React and Node.js for student notes.\nWorked in a team of 3 for a hackathon project and got good feedback.\nKnow Java, React, SQL, and Git.'
-  );
+  const [completedMilestones, setCompletedMilestones] = useState<Record<string, boolean>>({});
+  const [resumeDraft, setResumeDraft] = useState('');
   const [resumeFeedback, setResumeFeedback] = useState<{
     improvedBullets: string[];
     checklist: string[];
@@ -263,15 +241,18 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         sources: ['CareerPilot Competency Matrix 2026'],
       };
     } else {
+      const semesterContext = studentProfile.semester.trim()
+        ? `${studentProfile.semester} `
+        : '';
       reply = {
         id: `a-${Date.now() + 1}`,
         sender: 'assistant',
         title: `Action Plan: ${selectedTrack.label}`,
-        body: `Here is a focused 3-step strategy tailored for ${studentProfile.semester} placement preparation:`,
+        body: `Here is a focused 3-step strategy tailored for your ${semesterContext}placement preparation:`,
         bullets: [
           `Close your top missing skills (${skillAnalysis.missing.slice(0, 2).join(', ') || 'System Design'}) over the next 4 weeks.`,
-          'Join an intercollege project team in Univexa Projects to demonstrate collaborative Git workflow.',
-          'Register for the upcoming AI & Web Development Hackathon on Oct 25 to build portfolio proof.',
+          'Collaborate on an intercollege project in Univexa Projects to demonstrate version-controlled teamwork.',
+          'Participate in campus or intercollege hackathons to add verifiable deliverables to your portfolio.',
         ],
         sources: ['NPTEL Placement Prep Series', 'Univexa CareerPilot Curriculum'],
       };
@@ -287,22 +268,30 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       .map((l) => l.trim())
       .filter(Boolean);
 
+    if (lines.length === 0) {
+      notify('Enter at least one project or experience line first.');
+      return;
+    }
+
+    const actionVerbs = ['Architected', 'Implemented', 'Engineered', 'Developed', 'Delivered'];
     const improved = lines.map((line, index) => {
-      if (index === 0) {
-        return `Engineered a multi-college academic resource platform using React, TypeScript, and Node.js serving 450+ active peers with structured search and fast filtering.`;
-      }
-      if (index === 1) {
-        return `Collaborated across a 3-member intercollege hackathon team to ship an MVP in 36 hours, earning finalist recognition for usability and API reliability.`;
-      }
-      return `Applied ${line.replace(/^know\s+/i, '')} across production coursework and version-controlled group repositories with automated linting.`;
+      const cleaned = line
+        .replace(/^(i\s+)?(built|worked on|did|know|made|created)\s+/i, '')
+        .replace(/\.$/, '');
+      const verb = actionVerbs[index % actionVerbs.length];
+      return `${verb} ${cleaned}, adding measurable scope, clear ownership, and verifiable outcomes for ${selectedTrack.label} screening.`;
     });
+
+    const skillsList =
+      skillAnalysis.acquired.slice(0, 4).join(' · ') ||
+      selectedTrack.requiredSkills.slice(0, 3).join(' · ');
 
     setResumeFeedback({
       improvedBullets: improved,
       checklist: [
-        'Replaced passive phrasing ("Worked in", "Know") with strong engineering action verbs.',
-        'Added concrete scope and outcome metrics suitable for campus ATS screening.',
-        `Recommended skills to surface in header: ${skillAnalysis.acquired.slice(0, 4).join(' · ')}.`,
+        'Replaced passive phrasing with strong engineering action verbs.',
+        'Structured bullets around deliverable scope and measurable outcomes (replace placeholders with your actual metrics).',
+        `Recommended skills to surface in header: ${skillsList}.`,
       ],
     });
     notify('Resume bullet improvements generated.');
@@ -354,17 +343,21 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
               <div>
                 <p className="text-xs text-slate-500">Avg. Readiness</p>
                 <p className="font-display text-xl font-bold text-slate-950">
-                  {Math.round(
-                    classStudents.reduce((acc, s) => acc + s.careerReadinessPct, 0) /
-                      classStudents.length
-                  )}
+                  {classStudents.length > 0
+                    ? Math.round(
+                        classStudents.reduce((acc, s) => acc + s.careerReadinessPct, 0) /
+                          classStudents.length
+                      )
+                    : 0}
                   %
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500">Top Missing Skill</p>
                 <p className="font-display text-sm font-semibold text-violet-700">
-                  System Design & CI/CD
+                  {classStudents.length > 0
+                    ? skillAnalysis.missing[0] || 'None identified'
+                    : 'No students tracked'}
                 </p>
               </div>
             </div>
@@ -440,44 +433,56 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
             </div>
 
             <div className="max-h-[430px] overflow-y-auto p-5 space-y-4 bg-slate-50/50">
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-xl rounded-xl p-4 text-sm ${
-                      m.sender === 'user'
-                        ? 'bg-slate-900 text-white'
-                        : 'border border-slate-200 bg-white text-slate-800'
-                    }`}
-                  >
-                    {m.title && (
-                      <h3 className="font-display text-sm font-bold text-slate-950 mb-1.5">
-                        {m.title}
-                      </h3>
-                    )}
-                    <p className="leading-relaxed">{m.body}</p>
-                    {m.bullets && (
-                      <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                        {m.bullets.map((b, i) => (
-                          <li key={i} className="leading-relaxed">
-                            {b}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {m.sources && (
-                      <div className="mt-3 border-t border-slate-100 pt-2.5">
-                        <p className="text-[11px] font-semibold text-slate-500">Recommended Sources:</p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {m.sources.join(' · ')}
-                        </p>
-                      </div>
-                    )}
-                  </div>
+              {messages.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center">
+                  <Bot className="mx-auto h-7 w-7 text-violet-600" />
+                  <p className="mt-2 font-display text-sm font-bold text-slate-950">
+                    Ask CareerPilot to build your plan
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
+                    Select a target role above, mark your current skills in Skill Assessment, or choose a starter prompt below.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                messages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-xl rounded-xl p-4 text-sm ${
+                        m.sender === 'user'
+                          ? 'bg-slate-900 text-white'
+                          : 'border border-slate-200 bg-white text-slate-800'
+                      }`}
+                    >
+                      {m.title && (
+                        <h3 className="font-display text-sm font-bold text-slate-950 mb-1.5">
+                          {m.title}
+                        </h3>
+                      )}
+                      <p className="leading-relaxed">{m.body}</p>
+                      {m.bullets && (
+                        <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
+                          {m.bullets.map((b, i) => (
+                            <li key={i} className="leading-relaxed">
+                              {b}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {m.sources && (
+                        <div className="mt-3 border-t border-slate-100 pt-2.5">
+                          <p className="text-[11px] font-semibold text-slate-500">Recommended Sources:</p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {m.sources.join(' · ')}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
 
             <div className="border-t border-slate-200 bg-white p-4 space-y-3">
@@ -700,7 +705,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
               rows={7}
               value={resumeDraft}
               onChange={(e) => setResumeDraft(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 focus:border-violet-600 focus:bg-white focus:outline-none leading-relaxed"
+              placeholder="Paste your project descriptions or experience lines (one per line)..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-600 focus:bg-white focus:outline-none leading-relaxed"
             />
             <button
               type="button"

@@ -58,14 +58,14 @@ export const StudentDashboard: React.FC = () => {
   const [newSkillLevel, setNewSkillLevel] = useState<SkillItem['level']>('Intermediate');
   const [newGoalTitle, setNewGoalTitle] = useState('');
   const [newGoalCompany, setNewGoalCompany] = useState('');
-  const [newGoalTimeline, setNewGoalTimeline] = useState('Dec 2026');
+  const [newGoalTimeline, setNewGoalTimeline] = useState('');
 
   const [materialFilter, setMaterialFilter] = useState<'All' | 'Bookmarked' | StudyMaterial['resourceType']>('All');
   const [showUploadMaterial, setShowUploadMaterial] = useState(false);
   const [matForm, setMatForm] = useState({
     title: '',
     subject: '',
-    semester: studentProfile.semester,
+    semester: studentProfile.semester || 'Semester 1',
     resourceType: 'PDF Notes' as StudyMaterial['resourceType'],
     summary: '',
   });
@@ -73,15 +73,17 @@ export const StudentDashboard: React.FC = () => {
   const [showNewProject, setShowNewProject] = useState(false);
   const [projForm, setProjForm] = useState({
     title: '',
-    domain: 'Web Platform',
-    lookingFor: 'Backend Developer, UI Designer',
-    techStack: 'React, Node.js, PostgreSQL',
+    domain: '',
+    lookingFor: '',
+    techStack: '',
     description: '',
   });
 
   const [oppTab, setOppTab] = useState<'events' | 'placements'>('events');
 
-  const firstName = studentProfile.name.split(' ')[0] || 'Student';
+  const displayName = studentProfile.name.trim() || 'Student';
+  const firstName = studentProfile.name.trim().split(/\s+/)[0] || '';
+  const displayCollege = studentProfile.college.trim() || 'Univexa Campus';
 
   const filteredMaterials = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -147,9 +149,9 @@ export const StudentDashboard: React.FC = () => {
     addStudyMaterial({
       title: matForm.title.trim(),
       subject: matForm.subject.trim(),
-      semester: matForm.semester,
-      college: studentProfile.college,
-      author: studentProfile.name,
+      semester: matForm.semester || 'General',
+      college: displayCollege,
+      author: displayName,
       authorRole: 'Student',
       resourceType: matForm.resourceType,
       approved: false,
@@ -158,7 +160,7 @@ export const StudentDashboard: React.FC = () => {
     setMatForm({
       title: '',
       subject: '',
-      semester: studentProfile.semester,
+      semester: studentProfile.semester || 'Semester 1',
       resourceType: 'PDF Notes',
       summary: '',
     });
@@ -170,9 +172,9 @@ export const StudentDashboard: React.FC = () => {
     if (!projForm.title.trim()) return;
     addProjectListing({
       title: projForm.title.trim(),
-      lead: studentProfile.name,
-      college: studentProfile.college,
-      domain: projForm.domain,
+      lead: displayName,
+      college: displayCollege,
+      domain: projForm.domain.trim() || 'Software Project',
       lookingFor: projForm.lookingFor.split(',').map((s) => s.trim()).filter(Boolean),
       techStack: projForm.techStack.split(',').map((s) => s.trim()).filter(Boolean),
       teamSize: '1 / 4 members',
@@ -180,19 +182,31 @@ export const StudentDashboard: React.FC = () => {
     });
     setProjForm({
       title: '',
-      domain: 'Web Platform',
-      lookingFor: 'Backend Developer, UI Designer',
-      techStack: 'React, Node.js, PostgreSQL',
+      domain: '',
+      lookingFor: '',
+      techStack: '',
       description: '',
     });
     setShowNewProject(false);
   };
 
+  const academicSummary = [
+    studentProfile.branch.trim(),
+    studentProfile.semester.trim(),
+    studentProfile.cgpa.trim() ? `CGPA ${studentProfile.cgpa.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <DashboardShell
       roleLabel="Student"
-      userName={studentProfile.name}
-      userSubtitle={`Student · ${studentProfile.college}`}
+      userName={displayName}
+      userSubtitle={
+        studentProfile.college.trim()
+          ? `Student · ${studentProfile.college.trim()}`
+          : 'Student'
+      }
       searchPlaceholder="Search study materials, projects, events, or colleges..."
       searchValue={globalSearch}
       onSearchChange={setGlobalSearch}
@@ -205,15 +219,26 @@ export const StudentDashboard: React.FC = () => {
           <div className="rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-white to-indigo-50 p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-950">
-                Hello, {firstName}!
+                {firstName ? `Hello, ${firstName}!` : 'Welcome!'}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
-                Let&apos;s build your future together across {studentProfile.college} and the
-                intercollege network.
+                {studentProfile.college.trim()
+                  ? `Let's build your future together across ${studentProfile.college.trim()} and the intercollege network.`
+                  : 'Complete your academic profile to connect across campuses, collaborate on projects, and plan your career.'}
               </p>
-              <p className="mt-2 text-xs font-medium text-slate-500 tabular-nums">
-                {studentProfile.branch} · {studentProfile.semester} · CGPA {studentProfile.cgpa}
-              </p>
+              {academicSummary ? (
+                <p className="mt-2 text-xs font-medium text-slate-500 tabular-nums">
+                  {academicSummary}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveDashboardTab('profile')}
+                  className="mt-2 text-xs font-semibold text-blue-700 hover:underline"
+                >
+                  Set up profile, branch &amp; skills →
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-6 text-left sm:text-right tabular-nums">
               <div>
@@ -305,65 +330,87 @@ export const StudentDashboard: React.FC = () => {
                 </button>
               </div>
               <div className="mt-3 divide-y divide-slate-100">
-                {events.slice(0, 3).map((ev) => (
-                  <div key={ev.id} className="flex items-center justify-between gap-4 py-3.5">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-slate-900 truncate">{ev.title}</h3>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {ev.date} · {ev.mode} · {ev.organizer}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleRegisterEvent(ev.id)}
-                      className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                        ev.registered
-                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'bg-blue-600 text-white hover:bg-blue-700'
-                      }`}
-                    >
-                      {ev.registered ? 'Registered' : 'Register'}
-                    </button>
+                {events.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <p className="text-xs font-medium text-slate-700">No upcoming events posted yet.</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      College hackathons and workshops will appear here once published.
+                    </p>
                   </div>
-                ))}
+                ) : (
+                  events.slice(0, 3).map((ev) => (
+                    <div key={ev.id} className="flex items-center justify-between gap-4 py-3.5">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">{ev.title}</h3>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {ev.date} · {ev.mode} · {ev.organizer}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleRegisterEvent(ev.id)}
+                        className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          ev.registered
+                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
+                        }`}
+                      >
+                        {ev.registered ? 'Registered' : 'Register'}
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
             <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h2 className="font-display text-base font-bold text-slate-950">
-                  Recommended For You
+                  Communities
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveDashboardTab('community')}
                   className="text-xs font-semibold text-blue-600 hover:underline"
                 >
-                  View All
+                  Explore
                 </button>
               </div>
               <div className="mt-3 divide-y divide-slate-100">
-                {communities.slice(0, 3).map((group) => (
-                  <div key={group.id} className="flex items-center justify-between gap-3 py-3.5">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        {group.membersCount.toLocaleString()} members · {group.category}
-                      </p>
-                    </div>
+                {communities.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <p className="text-xs font-medium text-slate-700">No communities created yet.</p>
                     <button
                       type="button"
-                      onClick={() => toggleJoinCommunity(group.id)}
-                      className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        group.joined
-                          ? 'border border-slate-200 bg-slate-100 text-slate-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
-                      }`}
+                      onClick={() => setActiveDashboardTab('community')}
+                      className="mt-2 text-xs font-semibold text-blue-600 hover:underline"
                     >
-                      {group.joined ? 'Joined' : 'Join'}
+                      Start a community →
                     </button>
                   </div>
-                ))}
+                ) : (
+                  communities.slice(0, 3).map((group) => (
+                    <div key={group.id} className="flex items-center justify-between gap-3 py-3.5">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {group.membersCount.toLocaleString()} members · {group.category}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleJoinCommunity(group.id)}
+                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          group.joined
+                            ? 'border border-slate-200 bg-slate-100 text-slate-700'
+                            : 'bg-slate-900 text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        {group.joined ? 'Joined' : 'Join'}
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -414,6 +461,7 @@ export const StudentDashboard: React.FC = () => {
                   type="text"
                   value={studentProfile.name}
                   onChange={(e) => updateStudentProfile({ name: e.target.value })}
+                  placeholder="Enter your full name"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -423,6 +471,7 @@ export const StudentDashboard: React.FC = () => {
                   type="text"
                   value={studentProfile.college}
                   onChange={(e) => updateStudentProfile({ college: e.target.value })}
+                  placeholder="Enter college or university"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -434,6 +483,7 @@ export const StudentDashboard: React.FC = () => {
                   type="text"
                   value={studentProfile.branch}
                   onChange={(e) => updateStudentProfile({ branch: e.target.value })}
+                  placeholder="e.g. B.Tech Computer Science"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -446,6 +496,7 @@ export const StudentDashboard: React.FC = () => {
                     type="text"
                     value={studentProfile.semester}
                     onChange={(e) => updateStudentProfile({ semester: e.target.value })}
+                    placeholder="e.g. Semester 5"
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -455,6 +506,7 @@ export const StudentDashboard: React.FC = () => {
                     type="text"
                     value={studentProfile.cgpa}
                     onChange={(e) => updateStudentProfile({ cgpa: e.target.value })}
+                    placeholder="e.g. 8.5"
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -465,6 +517,7 @@ export const StudentDashboard: React.FC = () => {
                   rows={2}
                   value={studentProfile.bio}
                   onChange={(e) => updateStudentProfile({ bio: e.target.value })}
+                  placeholder="Briefly introduce your academic interests and project focus..."
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -501,26 +554,32 @@ export const StudentDashboard: React.FC = () => {
               </form>
 
               <div className="mt-4 divide-y divide-slate-100">
-                {studentProfile.skills.map((skill) => (
-                  <div key={skill.name} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <p className="text-sm font-medium text-slate-900">{skill.name}</p>
-                      <p className="text-xs text-slate-500">{skill.level}</p>
+                {studentProfile.skills.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-500">
+                    No skills added yet. Add your technical or domain skills above.
+                  </p>
+                ) : (
+                  studentProfile.skills.map((skill) => (
+                    <div key={skill.name} className="flex items-center justify-between py-2.5">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900">{skill.name}</p>
+                        <p className="text-xs text-slate-500">{skill.level}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStudentProfile({
+                            skills: studentProfile.skills.filter((s) => s.name !== skill.name),
+                          })
+                        }
+                        aria-label={`Remove ${skill.name}`}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateStudentProfile({
-                          skills: studentProfile.skills.filter((s) => s.name !== skill.name),
-                        })
-                      }
-                      aria-label={`Remove ${skill.name}`}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -547,7 +606,7 @@ export const StudentDashboard: React.FC = () => {
                     type="text"
                     value={newGoalTimeline}
                     onChange={(e) => setNewGoalTimeline(e.target.value)}
-                    placeholder="Timeline"
+                    placeholder="Target date"
                     className="w-28 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                   <button
@@ -560,36 +619,42 @@ export const StudentDashboard: React.FC = () => {
               </form>
 
               <div className="mt-4 space-y-3">
-                {studentProfile.goals.map((g) => (
-                  <div key={g.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">{g.title}</p>
-                        <p className="text-xs text-slate-500">
-                          {g.targetCompany} · Target: {g.timeline}
-                        </p>
+                {studentProfile.goals.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-500">
+                    No career goals added yet. Set a target role and timeline above.
+                  </p>
+                ) : (
+                  studentProfile.goals.map((g) => (
+                    <div key={g.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">{g.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {g.targetCompany} · Target: {g.timeline}
+                          </p>
+                        </div>
+                        <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                          {g.progress}%
+                        </span>
                       </div>
-                      <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
-                        {g.progress}%
-                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={g.progress}
+                        onChange={(e) =>
+                          updateStudentProfile({
+                            goals: studentProfile.goals.map((item) =>
+                              item.id === g.id ? { ...item, progress: Number(e.target.value) } : item
+                            ),
+                          })
+                        }
+                        aria-label={`Progress for ${g.title}`}
+                        className="mt-2.5 w-full accent-blue-600"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={g.progress}
-                      onChange={(e) =>
-                        updateStudentProfile({
-                          goals: studentProfile.goals.map((item) =>
-                            item.id === g.id ? { ...item, progress: Number(e.target.value) } : item
-                          ),
-                        })
-                      }
-                      aria-label={`Progress for ${g.title}`}
-                      className="mt-2.5 w-full accent-blue-600"
-                    />
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -694,54 +759,71 @@ export const StudentDashboard: React.FC = () => {
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredMaterials.map((mat) => (
-              <div
-                key={mat.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+          {filteredMaterials.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-900">No study materials found</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Share notes, lab manuals, or question banks with your peers to start the library.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowUploadMaterial(true)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">
-                        {mat.subject} · {mat.semester} · {mat.resourceType}
-                      </p>
-                      <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                        {mat.title}
-                      </h3>
+                <Plus className="h-3.5 w-3.5" />
+                Share Notes
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredMaterials.map((mat) => (
+                <div
+                  key={mat.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-medium text-slate-500">
+                          {mat.subject} · {mat.semester} · {mat.resourceType}
+                        </p>
+                        <h3 className="mt-1 font-display text-base font-bold text-slate-950">
+                          {mat.title}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleBookmarkMaterial(mat.id)}
+                        aria-label="Bookmark material"
+                        className={`rounded-lg p-1.5 transition-colors ${
+                          mat.bookmarked
+                            ? 'bg-amber-50 text-amber-600'
+                            : 'text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        <BookMarked className="h-4 w-4" />
+                      </button>
                     </div>
+                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">{mat.summary}</p>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
+                    <span className="text-slate-500 tabular-nums">
+                      By {mat.author} ({mat.college}) · {mat.downloads} downloads
+                    </span>
                     <button
                       type="button"
-                      onClick={() => toggleBookmarkMaterial(mat.id)}
-                      aria-label="Bookmark material"
-                      className={`rounded-lg p-1.5 transition-colors ${
-                        mat.bookmarked
-                          ? 'bg-amber-50 text-amber-600'
-                          : 'text-slate-400 hover:bg-slate-100'
-                      }`}
+                      onClick={() => downloadMaterial(mat.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50"
                     >
-                      <BookMarked className="h-4 w-4" />
+                      <Download className="h-3.5 w-3.5" />
+                      Download
                     </button>
                   </div>
-                  <p className="mt-2 text-xs text-slate-600 leading-relaxed">{mat.summary}</p>
                 </div>
-
-                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-                  <span className="text-slate-500 tabular-nums">
-                    By {mat.author} ({mat.college}) · {mat.downloads} downloads
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => downloadMaterial(mat.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Download
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -831,50 +913,67 @@ export const StudentDashboard: React.FC = () => {
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {projects.map((proj) => (
-              <div
-                key={proj.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+          {projects.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-900">No project ideas posted yet</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Publish a project idea to recruit developers, designers, and researchers across campuses.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowNewProject(true)}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
               >
-                <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    {proj.domain} · {proj.college} · {proj.teamSize}
-                  </p>
-                  <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                    {proj.title}
-                  </h3>
-                  <p className="mt-2 text-xs text-slate-600 leading-relaxed">{proj.description}</p>
+                <Plus className="h-3.5 w-3.5" />
+                Post Project Idea
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {projects.map((proj) => (
+                <div
+                  key={proj.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+                >
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">
+                      {proj.domain} · {proj.college} · {proj.teamSize}
+                    </p>
+                    <h3 className="mt-1 font-display text-base font-bold text-slate-950">
+                      {proj.title}
+                    </h3>
+                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">{proj.description}</p>
 
-                  <div className="mt-4 space-y-1.5 text-xs">
-                    <p className="text-slate-700">
-                      <span className="font-semibold">Looking for:</span>{' '}
-                      {proj.lookingFor.join(', ')}
-                    </p>
-                    <p className="text-slate-500">
-                      <span className="font-semibold text-slate-700">Stack:</span>{' '}
-                      {proj.techStack.join(' · ')}
-                    </p>
+                    <div className="mt-4 space-y-1.5 text-xs">
+                      <p className="text-slate-700">
+                        <span className="font-semibold">Looking for:</span>{' '}
+                        {proj.lookingFor.join(', ') || 'Collaborators'}
+                      </p>
+                      <p className="text-slate-500">
+                        <span className="font-semibold text-slate-700">Stack:</span>{' '}
+                        {proj.techStack.join(' · ') || 'Open'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span className="text-xs text-slate-500">Lead: {proj.lead}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleJoinProject(proj.id)}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        proj.joined
+                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {proj.joined ? 'Team Joined' : 'Request to Join'}
+                    </button>
                   </div>
                 </div>
-
-                <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
-                  <span className="text-xs text-slate-500">Lead: {proj.lead}</span>
-                  <button
-                    type="button"
-                    onClick={() => toggleJoinProject(proj.id)}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      proj.joined
-                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'bg-slate-900 text-white hover:bg-slate-800'
-                    }`}
-                  >
-                    {proj.joined ? 'Team Joined' : 'Request to Join'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -905,41 +1004,61 @@ export const StudentDashboard: React.FC = () => {
           </div>
 
           {oppTab === 'events' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {filteredEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">
-                      {ev.type} · {ev.date} · {ev.mode}
-                    </p>
-                    <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                      {ev.title}
-                    </h3>
-                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
-                    <p className="mt-3 text-xs font-medium text-blue-700">{ev.prizeOrOutcome}</p>
-                  </div>
+            filteredEvents.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+                <p className="text-sm font-semibold text-slate-900">
+                  No events or hackathons listed yet
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Campus hackathons, workshops, and tech talks published by colleges or faculty will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {filteredEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">
+                        {ev.type} · {ev.date} · {ev.mode}
+                      </p>
+                      <h3 className="mt-1 font-display text-base font-bold text-slate-950">
+                        {ev.title}
+                      </h3>
+                      <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
+                      <p className="mt-3 text-xs font-medium text-blue-700">{ev.prizeOrOutcome}</p>
+                    </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      {ev.organizer} · {ev.registrations}/{ev.capacity} registered
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleRegisterEvent(ev.id)}
-                      className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-                        ev.registered
-                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'bg-blue-600 text-white hover:bg-blue-700'
-                      }`}
-                    >
-                      {ev.registered ? 'Registered' : 'Register Now'}
-                    </button>
+                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {ev.organizer} · {ev.registrations}/{ev.capacity} registered
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleRegisterEvent(ev.id)}
+                        className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+                          ev.registered
+                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
+                        }`}
+                      >
+                        {ev.registered ? 'Registered' : 'Register Now'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            )
+          ) : placements.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-900">
+                No internships or placement drives listed yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Verified campus internships and recruitment drives will appear here once published.
+              </p>
             </div>
           ) : (
             <div className="space-y-4">

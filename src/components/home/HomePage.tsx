@@ -20,7 +20,7 @@ import { UserRole } from '../../types/univexa';
 import { DynamicEcosystemLogo, UnivexaLogo } from '../common/BrandMark';
 
 export const HomePage: React.FC = () => {
-  const { navigateTo, loginAsRole, notify } = useAppState();
+  const { navigateTo, notify } = useAppState();
   const [contactOpen, setContactOpen] = useState(false);
   const [contactSent, setContactSent] = useState(false);
   const [contactForm, setContactForm] = useState({
@@ -254,9 +254,9 @@ export const HomePage: React.FC = () => {
                 <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
                   Built for Every Campus Role
                 </h2>
-                <p className="mt-2 max-w-2xl text-sm sm:text-base text-slate-600">
+                  <p className="mt-2 max-w-2xl text-sm sm:text-base text-slate-600">
                   Dedicated portals for students, colleges, faculty staff, and platform
-                  administrators. Preview any dashboard directly or sign in with your role.
+                  administrators. Sign in or create an account with your campus role.
                 </p>
               </div>
               <button
@@ -306,10 +306,10 @@ export const HomePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => loginAsRole(role)}
+                      onClick={() => navigateTo('register', { role })}
                       className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
                     >
-                      Open Demo
+                      Register
                     </button>
                   </div>
                 </div>
@@ -339,10 +339,7 @@ export const HomePage: React.FC = () => {
                 <li>
                   <button
                     type="button"
-                    onClick={() => {
-                      loginAsRole('student');
-                      navigateTo('dashboard', { tab: 'materials' });
-                    }}
+                    onClick={() => navigateTo('login', { role: 'student' })}
                     className="inline-flex items-center gap-2 hover:text-white transition-colors"
                   >
                     <BookOpen className="h-3.5 w-3.5 text-blue-300" />
@@ -362,10 +359,7 @@ export const HomePage: React.FC = () => {
                 <li>
                   <button
                     type="button"
-                    onClick={() => {
-                      loginAsRole('student');
-                      navigateTo('dashboard', { tab: 'opportunities' });
-                    }}
+                    onClick={() => navigateTo('login', { role: 'student' })}
                     className="inline-flex items-center gap-2 hover:text-white transition-colors"
                   >
                     <Calendar className="h-3.5 w-3.5 text-blue-300" />
@@ -397,7 +391,7 @@ export const HomePage: React.FC = () => {
                 </li>
                 <li className="flex items-center gap-2">
                   <Phone className="h-3.5 w-3.5 text-blue-300 shrink-0" />
-                  <span className="tabular-nums">+91 98765 43210</span>
+                  <span>Campus Support Desk</span>
                 </li>
                 <li>
                   <button
@@ -482,7 +476,7 @@ export const HomePage: React.FC = () => {
                       required
                       value={contactForm.name}
                       onChange={(e) => setContactForm((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="Ravi Kumar"
+                      placeholder="Your full name"
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                     />
                   </div>
@@ -508,7 +502,7 @@ export const HomePage: React.FC = () => {
                     type="text"
                     value={contactForm.college}
                     onChange={(e) => setContactForm((p) => ({ ...p, college: e.target.value }))}
-                    placeholder="ABC Engineering College"
+                    placeholder="Your college or organization"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -526,7 +520,7 @@ export const HomePage: React.FC = () => {
                   />
                 </div>
                 <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-slate-500">support@univexa.in · +91 98765 43210</span>
+                  <span className="text-xs text-slate-500">support@univexa.in</span>
                   <button
                     type="submit"
                     className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"

@@ -35,7 +35,7 @@ const ROLE_META: Record<
     loginTitle: 'Student Login',
     registerTitle: 'Create Student Account',
     idLabel: 'Email or College ID',
-    idPlaceholder: 'ravi.kumar@abccollege.edu.in',
+    idPlaceholder: 'student@college.edu.in',
     heroHeadline: 'Your Growth, Our Priority',
     heroSub: 'Learn across campuses, collaborate on real projects, and plan your placement journey.',
     accentBg: 'from-blue-50 to-indigo-50 border-blue-100',
@@ -46,7 +46,7 @@ const ROLE_META: Record<
     loginTitle: 'College Login',
     registerTitle: 'Register Institution',
     idLabel: 'Official College Email or AISHE ID',
-    idPlaceholder: 'admin@abccollege.edu.in',
+    idPlaceholder: 'office@college.edu.in',
     heroHeadline: 'Stronger Colleges, Bigger Impact',
     heroSub: 'Manage authorized staff, publish official hackathons, and track campus engagement.',
     accentBg: 'from-slate-100 to-blue-50 border-slate-200',
@@ -57,7 +57,7 @@ const ROLE_META: Record<
     loginTitle: 'Staff Login',
     registerTitle: 'Faculty Registration',
     idLabel: 'Faculty Email or Staff ID',
-    idPlaceholder: 'ananya.sharma@abccollege.edu.in',
+    idPlaceholder: 'faculty@college.edu.in',
     heroHeadline: 'Mentor Classes With Clarity',
     heroSub: 'Manage students class-wise, upload verified materials, and monitor placement readiness.',
     accentBg: 'from-emerald-50 to-slate-50 border-emerald-100',
@@ -68,7 +68,7 @@ const ROLE_META: Record<
     loginTitle: 'Admin Login',
     registerTitle: 'Administrator Access',
     idLabel: 'Admin Email ID',
-    idPlaceholder: 'superadmin@univexa.in',
+    idPlaceholder: 'admin@univexa.in',
     heroHeadline: 'Safe. Fair. Trusted.',
     heroSub: 'Verify institutions, review flagged opportunities, and keep the ecosystem reliable.',
     accentBg: 'from-slate-100 to-violet-50 border-slate-200',
@@ -81,7 +81,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [collegeName, setCollegeName] = useState('ABC Engineering College');
+  const [collegeName, setCollegeName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -100,7 +100,12 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please provide your full name.');
       return;
     }
-    loginAsRole(selectedAuthRole, fullName || undefined, email);
+    loginAsRole(
+      selectedAuthRole,
+      fullName.trim() || undefined,
+      email.trim(),
+      collegeName.trim() || undefined
+    );
   };
 
   if (mode === 'select') {
@@ -220,7 +225,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                       type="text"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Ravi Kumar"
+                      placeholder="Enter your full name"
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                     />
                   </div>
@@ -235,6 +240,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                       type="text"
                       value={collegeName}
                       onChange={(e) => setCollegeName(e.target.value)}
+                      placeholder="Enter college or institution name"
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                     />
                   </div>
@@ -311,20 +317,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             </button>
           </form>
 
-          {/* Instant Demo Access */}
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-600">
-              Previewing frontend? Launch directly without typing credentials:
-            </span>
-            <button
-              type="button"
-              onClick={() => loginAsRole(selectedAuthRole)}
-              className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
-            >
-              Instant {meta.label} Demo
-            </button>
-          </div>
-
           <div className="mt-6 flex items-center justify-between text-xs text-slate-500">
             <button
               type="button"
@@ -374,14 +366,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           <p className="mt-2.5 text-sm text-slate-600 leading-relaxed max-w-xs">{meta.heroSub}</p>
 
           <div className="mt-8 w-full rounded-xl border border-white/80 bg-white/80 p-4 text-left space-y-2 text-xs text-slate-600">
-            <p className="font-semibold text-slate-900">Quick Switch Role Demo</p>
+            <p className="font-semibold text-slate-900">Select Portal Role</p>
             <div className="grid grid-cols-2 gap-2">
               {(['student', 'college', 'staff', 'admin'] as UserRole[]).map((r) => (
                 <button
                   key={r}
                   type="button"
-                  onClick={() => loginAsRole(r)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-center font-medium text-slate-700 hover:border-blue-500 hover:text-blue-700 transition-colors"
+                  onClick={() => setSelectedAuthRole(r)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-center font-medium transition-colors ${
+                    selectedAuthRole === r
+                      ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-700'
+                  }`}
                 >
                   {ROLE_META[r].label}
                 </button>

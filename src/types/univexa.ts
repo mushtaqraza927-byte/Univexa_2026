@@ -226,3 +226,17 @@ export interface NotificationItem {
   time: string;
   read: boolean;
 }
+
+export interface StaffProfile {
+  name: string;
+  email: string;
+  department: string;
+  college: string;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  event: string;
+  time: string;
+}
+

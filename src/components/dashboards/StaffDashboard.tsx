@@ -25,6 +25,8 @@ const STAFF_NAV: NavItem[] = [
 
 export const StaffDashboard: React.FC = () => {
   const {
+    staffProfile,
+    collegeProfile,
     classStudents,
     studyMaterials,
     events,
@@ -32,22 +34,40 @@ export const StaffDashboard: React.FC = () => {
     setActiveDashboardTab,
     addStudyMaterial,
     addEventHackathon,
+    addClassStudent,
     updateStudentMentorNote,
     notify,
   } = useAppState();
 
+  const staffDisplayName = staffProfile.name.trim() || 'Faculty Member';
+  const staffCollege = staffProfile.college.trim() || collegeProfile.name.trim() || 'Campus Institution';
+  const staffDept = staffProfile.department.trim() || 'Academic Department';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState<string>('All');
-  const [selectedStudent, setSelectedStudent] = useState<ClassStudentRecord | null>(
-    classStudents[0] ?? null
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
+    classStudents[0]?.id ?? null
   );
-  const [noteDraft, setNoteDraft] = useState(classStudents[0]?.mentorNote ?? '');
+  const selectedStudent =
+    classStudents.find((s) => s.id === selectedStudentId) ?? classStudents[0] ?? null;
+  const [noteDraft, setNoteDraft] = useState(selectedStudent?.mentorNote ?? '');
+
+  // Add Class Student Form
+  const [showAddStudent, setShowAddStudent] = useState(false);
+  const [studentForm, setStudentForm] = useState({
+    name: '',
+    rollNo: '',
+    classSection: '',
+    attendancePct: 85,
+    cgpa: 8.0,
+    skills: '',
+  });
 
   // Upload Study Material Form
   const [matForm, setMatForm] = useState({
     title: '',
-    subject: 'Operating Systems',
-    semester: 'Semester 5',
+    subject: '',
+    semester: 'Semester 1',
     resourceType: 'PDF Notes' as StudyMaterial['resourceType'],
     summary: '',
   });
@@ -56,10 +76,10 @@ export const StaffDashboard: React.FC = () => {
   const [actForm, setActForm] = useState({
     title: '',
     type: 'Hackathon' as EventHackathon['type'],
-    date: 'Nov 15, 2026',
-    mode: 'Seminar Hall · Hybrid',
-    capacity: 200,
-    prizeOrOutcome: 'Lab Credits & Participation Certificate',
+    date: '',
+    mode: '',
+    capacity: 100,
+    prizeOrOutcome: '',
     description: '',
   });
 
@@ -81,15 +101,45 @@ export const StaffDashboard: React.FC = () => {
     });
   }, [classStudents, selectedClass, searchQuery]);
 
+  const handleAddStudentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentForm.name.trim() || !studentForm.rollNo.trim()) return;
+    addClassStudent({
+      name: studentForm.name.trim(),
+      rollNo: studentForm.rollNo.trim(),
+      classSection: studentForm.classSection.trim() || 'General Section',
+      attendancePct: Math.min(100, Math.max(0, Number(studentForm.attendancePct) || 0)),
+      cgpa: Math.min(10, Math.max(0, Number(studentForm.cgpa) || 0)),
+      assignmentsDone: 0,
+      assignmentsTotal: 0,
+      hackathonsJoined: 0,
+      careerReadinessPct: 0,
+      skills: studentForm.skills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      mentorNote: '',
+    });
+    setStudentForm({
+      name: '',
+      rollNo: '',
+      classSection: '',
+      attendancePct: 85,
+      cgpa: 8.0,
+      skills: '',
+    });
+    setShowAddStudent(false);
+  };
+
   const handleMaterialUpload = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!matForm.title.trim()) return;
+    if (!matForm.title.trim() || !matForm.subject.trim()) return;
     addStudyMaterial({
       title: matForm.title.trim(),
       subject: matForm.subject.trim(),
       semester: matForm.semester,
-      college: 'ABC Engineering College',
-      author: 'Prof. Ananya Sharma',
+      college: staffCollege,
+      author: staffDisplayName,
       authorRole: 'Staff',
       resourceType: matForm.resourceType,
       approved: true,
@@ -97,8 +147,8 @@ export const StaffDashboard: React.FC = () => {
     });
     setMatForm({
       title: '',
-      subject: 'Operating Systems',
-      semester: 'Semester 5',
+      subject: '',
+      semester: 'Semester 1',
       resourceType: 'PDF Notes',
       summary: '',
     });
@@ -109,30 +159,37 @@ export const StaffDashboard: React.FC = () => {
     if (!actForm.title.trim()) return;
     addEventHackathon({
       title: actForm.title.trim(),
-      organizer: 'Prof. Ananya Sharma · CSE Dept.',
+      organizer: `${staffDisplayName} · ${staffDept}`,
       type: actForm.type,
-      date: actForm.date,
-      mode: actForm.mode,
-      capacity: Number(actForm.capacity) || 150,
-      prizeOrOutcome: actForm.prizeOrOutcome,
+      date: actForm.date.trim() || 'TBD',
+      mode: actForm.mode.trim() || 'Campus / Hybrid',
+      capacity: Number(actForm.capacity) || 100,
+      prizeOrOutcome: actForm.prizeOrOutcome.trim() || 'Participation Certificate',
       description: actForm.description.trim() || 'Department & college-level academic activity.',
     });
     setActForm({
       title: '',
       type: 'Hackathon',
-      date: 'Nov 15, 2026',
-      mode: 'Seminar Hall · Hybrid',
-      capacity: 200,
-      prizeOrOutcome: 'Lab Credits & Participation Certificate',
+      date: '',
+      mode: '',
+      capacity: 100,
+      prizeOrOutcome: '',
       description: '',
     });
   };
 
+  const avgAttendance =
+    classStudents.length > 0
+      ? Math.round(
+          classStudents.reduce((acc, s) => acc + s.attendancePct, 0) / classStudents.length
+        )
+      : 0;
+
   return (
     <DashboardShell
       roleLabel="Staff"
-      userName="Prof. Ananya Sharma"
-      userSubtitle="Faculty · CSE Department"
+      userName={staffDisplayName}
+      userSubtitle={`Faculty · ${staffDept}`}
       searchPlaceholder="Search students by roll no, name, or skill..."
       searchValue={searchQuery}
       onSearchChange={setSearchQuery}
@@ -144,10 +201,12 @@ export const StaffDashboard: React.FC = () => {
           <div className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-slate-50 p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-950">
-                Welcome, Prof. Ananya Sharma
+                {staffProfile.name.trim()
+                  ? `Welcome, ${staffProfile.name.trim()}`
+                  : 'Faculty Workspace'}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
-                Computer Science &amp; Engineering · Managing CSE Sem 5 (Sec A) &amp; CSE Sem 6 (Sec B)
+                {staffDept} · {staffCollege}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -170,12 +229,15 @@ export const StaffDashboard: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
             {[
-              { label: 'Assigned Students', value: String(classStudents.length), sub: 'Across 2 sections', Icon: GraduationCap },
+              {
+                label: 'Assigned Students',
+                value: String(classStudents.length),
+                sub: `${Math.max(0, classSections.length - 1)} sections`,
+                Icon: GraduationCap,
+              },
               {
                 label: 'Avg. Attendance',
-                value: `${Math.round(
-                  classStudents.reduce((acc, s) => acc + s.attendancePct, 0) / classStudents.length
-                )}%`,
+                value: `${avgAttendance}%`,
                 sub: 'Current semester',
                 Icon: Users,
               },
@@ -210,44 +272,60 @@ export const StaffDashboard: React.FC = () => {
               </h2>
               <button
                 type="button"
-                onClick={() => setActiveDashboardTab('progress')}
+                onClick={() => setActiveDashboardTab('students')}
                 className="text-xs font-semibold text-blue-600 hover:underline"
               >
-                Open Full Progress View
+                Manage Class Roster
               </button>
             </div>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr>
-                    <th className="py-2.5 pr-4 font-semibold">Roll No</th>
-                    <th className="py-2.5 pr-4 font-semibold">Student Name</th>
-                    <th className="py-2.5 pr-4 font-semibold">Class Section</th>
-                    <th className="py-2.5 pr-4 font-semibold text-right">Attendance</th>
-                    <th className="py-2.5 pr-4 font-semibold text-right">CGPA</th>
-                    <th className="py-2.5 font-semibold text-right">Career Readiness</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {classStudents.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-50">
-                      <td className="py-3 pr-4 font-mono text-slate-600">{st.rollNo}</td>
-                      <td className="py-3 pr-4 font-semibold text-slate-900">{st.name}</td>
-                      <td className="py-3 pr-4 text-slate-600">{st.classSection}</td>
-                      <td className="py-3 pr-4 text-right font-medium text-slate-800">
-                        {st.attendancePct}%
-                      </td>
-                      <td className="py-3 pr-4 text-right font-medium text-slate-800">
-                        {st.cgpa.toFixed(2)}
-                      </td>
-                      <td className="py-3 text-right font-semibold text-violet-700">
-                        {st.careerReadinessPct}%
-                      </td>
+            {classStudents.length === 0 ? (
+              <div className="py-8 text-center">
+                <p className="text-xs font-medium text-slate-700">No students added to your classes yet.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddStudent(true);
+                    setActiveDashboardTab('students');
+                  }}
+                  className="mt-2 text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Add your first student →
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2.5 pr-4 font-semibold">Roll No</th>
+                      <th className="py-2.5 pr-4 font-semibold">Student Name</th>
+                      <th className="py-2.5 pr-4 font-semibold">Class Section</th>
+                      <th className="py-2.5 pr-4 font-semibold text-right">Attendance</th>
+                      <th className="py-2.5 pr-4 font-semibold text-right">CGPA</th>
+                      <th className="py-2.5 font-semibold text-right">Career Readiness</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                    {classStudents.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50">
+                        <td className="py-3 pr-4 font-mono text-slate-600">{st.rollNo}</td>
+                        <td className="py-3 pr-4 font-semibold text-slate-900">{st.name}</td>
+                        <td className="py-3 pr-4 text-slate-600">{st.classSection}</td>
+                        <td className="py-3 pr-4 text-right font-medium text-slate-800">
+                          {st.attendancePct}%
+                        </td>
+                        <td className="py-3 pr-4 text-right font-medium text-slate-800">
+                          {st.cgpa.toFixed(2)}
+                        </td>
+                        <td className="py-3 text-right font-semibold text-violet-700">
+                          {st.careerReadinessPct}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -259,71 +337,171 @@ export const StaffDashboard: React.FC = () => {
             <div>
               <h1 className="font-display text-lg font-bold text-slate-950">Students Class Wise</h1>
               <p className="text-xs text-slate-500">
-                Filter rosters by class section and review student academic profiles.
+                Filter rosters by class section and manage student academic profiles.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {classSections.map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setSelectedClass(sec)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                    selectedClass === sec
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  {sec}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+                {classSections.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setSelectedClass(sec)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      selectedClass === sec
+                        ? 'bg-white text-slate-950 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    {sec}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddStudent((v) => !v)}
+                className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+              >
+                + Add Student
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredStudents.map((st) => (
-              <div key={st.id} className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-xs text-slate-500">
-                      {st.rollNo} · {st.classSection}
-                    </p>
-                    <h2 className="mt-0.5 font-display text-base font-bold text-slate-950">
-                      {st.name}
-                    </h2>
-                  </div>
-                  <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
-                    CGPA {st.cgpa.toFixed(2)}
-                  </span>
-                </div>
-
-                <p className="mt-2.5 text-xs text-slate-600">
-                  Skills: <span className="font-medium text-slate-800">{st.skills.join(' · ')}</span>
-                </p>
-                <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                  Attendance: {st.attendancePct}% · Assignments: {st.assignmentsDone}/
-                  {st.assignmentsTotal} · Hackathons: {st.hackathonsJoined}
-                </p>
-
-                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                  <span className="text-xs text-slate-500 truncate max-w-[230px]">
-                    Note: {st.mentorNote}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedStudent(st);
-                      setNoteDraft(st.mentorNote);
-                      setActiveDashboardTab('progress');
-                    }}
-                    className="shrink-0 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                  >
-                    Inspect Progress
-                  </button>
-                </div>
+          {showAddStudent && (
+            <form
+              onSubmit={handleAddStudentSubmit}
+              className="rounded-xl border border-blue-200 bg-white p-5 space-y-3"
+            >
+              <h2 className="font-display text-sm font-bold text-slate-950">
+                Add Student to Class Roster
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={studentForm.name}
+                  onChange={(e) => setStudentForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Student full name"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  value={studentForm.rollNo}
+                  onChange={(e) => setStudentForm((p) => ({ ...p, rollNo: e.target.value }))}
+                  placeholder="Roll Number (e.g. 22CS001)"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={studentForm.classSection}
+                  onChange={(e) => setStudentForm((p) => ({ ...p, classSection: e.target.value }))}
+                  placeholder="Class Section (e.g. CSE Sem 5 - Sec A)"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={studentForm.attendancePct}
+                  onChange={(e) =>
+                    setStudentForm((p) => ({ ...p, attendancePct: Number(e.target.value) }))
+                  }
+                  placeholder="Attendance %"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={10}
+                  value={studentForm.cgpa}
+                  onChange={(e) => setStudentForm((p) => ({ ...p, cgpa: Number(e.target.value) }))}
+                  placeholder="CGPA"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                />
+                <input
+                  type="text"
+                  value={studentForm.skills}
+                  onChange={(e) => setStudentForm((p) => ({ ...p, skills: e.target.value }))}
+                  placeholder="Skills (comma separated)"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
               </div>
-            ))}
-          </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddStudent(false)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Save Student
+                </button>
+              </div>
+            </form>
+          )}
+
+          {filteredStudents.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-900">No students in this roster yet</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Click &ldquo;Add Student&rdquo; above to build your class-wise roster.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredStudents.map((st) => (
+                <div key={st.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-xs text-slate-500">
+                        {st.rollNo} · {st.classSection}
+                      </p>
+                      <h2 className="mt-0.5 font-display text-base font-bold text-slate-950">
+                        {st.name}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                      CGPA {st.cgpa.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <p className="mt-2.5 text-xs text-slate-600">
+                    Skills:{' '}
+                    <span className="font-medium text-slate-800">
+                      {st.skills.join(' · ') || 'None recorded'}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                    Attendance: {st.attendancePct}% · Assignments: {st.assignmentsDone}/
+                    {st.assignmentsTotal} · Hackathons: {st.hackathonsJoined}
+                  </p>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span className="text-xs text-slate-500 truncate max-w-[230px]">
+                      Note: {st.mentorNote || 'No mentor note yet'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedStudentId(st.id);
+                        setNoteDraft(st.mentorNote);
+                        setActiveDashboardTab('progress');
+                      }}
+                      className="shrink-0 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      Inspect Progress
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -357,6 +535,7 @@ export const StaffDashboard: React.FC = () => {
                   required
                   value={matForm.subject}
                   onChange={(e) => setMatForm((p) => ({ ...p, subject: e.target.value }))}
+                  placeholder="e.g. Operating Systems"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
               </div>
@@ -367,11 +546,14 @@ export const StaffDashboard: React.FC = () => {
                   onChange={(e) => setMatForm((p) => ({ ...p, semester: e.target.value }))}
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 >
+                  <option value="Semester 1">Semester 1</option>
+                  <option value="Semester 2">Semester 2</option>
                   <option value="Semester 3">Semester 3</option>
                   <option value="Semester 4">Semester 4</option>
                   <option value="Semester 5">Semester 5</option>
                   <option value="Semester 6">Semester 6</option>
                   <option value="Semester 7">Semester 7</option>
+                  <option value="Semester 8">Semester 8</option>
                 </select>
               </div>
             </div>
@@ -420,19 +602,25 @@ export const StaffDashboard: React.FC = () => {
               Published Department Materials ({studyMaterials.length})
             </h2>
             <div className="mt-3 divide-y divide-slate-100">
-              {studyMaterials.map((m) => (
-                <div key={m.id} className="py-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900">{m.title}</h3>
-                    <span className="text-xs font-mono text-slate-500 tabular-nums">
-                      {m.downloads} downloads
-                    </span>
+              {studyMaterials.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No department study materials uploaded yet.
+                </p>
+              ) : (
+                studyMaterials.map((m) => (
+                  <div key={m.id} className="py-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900">{m.title}</h3>
+                      <span className="text-xs font-mono text-slate-500 tabular-nums">
+                        {m.downloads} downloads
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {m.subject} · {m.semester} · {m.resourceType} · By {m.author}
+                    </p>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {m.subject} · {m.semester} · {m.resourceType} · By {m.author}
-                  </p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -446,41 +634,47 @@ export const StaffDashboard: React.FC = () => {
               Student Progress Tracker
             </h1>
             <div className="mt-3 divide-y divide-slate-100">
-              {filteredStudents.map((st) => {
-                const active = selectedStudent?.id === st.id;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStudent(st);
-                      setNoteDraft(st.mentorNote);
-                    }}
-                    className={`flex w-full items-center justify-between gap-4 py-3.5 px-3 rounded-lg text-left transition-colors ${
-                      active ? 'bg-blue-50/70' : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-950">
-                        {st.name}{' '}
-                        <span className="font-mono text-xs font-normal text-slate-500">
-                          ({st.rollNo})
-                        </span>
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {st.classSection} · Attendance {st.attendancePct}% · Assignments{' '}
-                        {st.assignmentsDone}/{st.assignmentsTotal}
-                      </p>
-                    </div>
-                    <div className="text-right tabular-nums">
-                      <p className="text-xs font-semibold text-violet-700">
-                        {st.careerReadinessPct}% Ready
-                      </p>
-                      <p className="text-[11px] text-slate-500">CGPA {st.cgpa.toFixed(2)}</p>
-                    </div>
-                  </button>
-                );
-              })}
+              {filteredStudents.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No students tracked yet. Add students in &ldquo;Students Class Wise&rdquo;.
+                </p>
+              ) : (
+                filteredStudents.map((st) => {
+                  const active = selectedStudent?.id === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStudentId(st.id);
+                        setNoteDraft(st.mentorNote);
+                      }}
+                      className={`flex w-full items-center justify-between gap-4 py-3.5 px-3 rounded-lg text-left transition-colors ${
+                        active ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-slate-950">
+                          {st.name}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-500">
+                            ({st.rollNo})
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {st.classSection} · Attendance {st.attendancePct}% · Assignments{' '}
+                          {st.assignmentsDone}/{st.assignmentsTotal}
+                        </p>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <p className="text-xs font-semibold text-violet-700">
+                          {st.careerReadinessPct}% Ready
+                        </p>
+                        <p className="text-[11px] text-slate-500">CGPA {st.cgpa.toFixed(2)}</p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -587,6 +781,7 @@ export const StaffDashboard: React.FC = () => {
                   type="text"
                   value={actForm.date}
                   onChange={(e) => setActForm((p) => ({ ...p, date: e.target.value }))}
+                  placeholder="e.g. Nov 15, 2026"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
               </div>
@@ -598,6 +793,7 @@ export const StaffDashboard: React.FC = () => {
                   type="text"
                   value={actForm.mode}
                   onChange={(e) => setActForm((p) => ({ ...p, mode: e.target.value }))}
+                  placeholder="e.g. Seminar Hall · Hybrid"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
               </div>
@@ -605,6 +801,7 @@ export const StaffDashboard: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Max Seats</label>
                 <input
                   type="number"
+                  min={1}
                   value={actForm.capacity}
                   onChange={(e) => setActForm((p) => ({ ...p, capacity: Number(e.target.value) }))}
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums"
@@ -634,20 +831,26 @@ export const StaffDashboard: React.FC = () => {
               Scheduled Events &amp; College Activities ({events.length})
             </h2>
             <div className="mt-3 divide-y divide-slate-100">
-              {events.map((ev) => (
-                <div key={ev.id} className="py-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
-                    <span className="font-mono text-xs text-blue-700 tabular-nums">
-                      {ev.registrations}/{ev.capacity}
-                    </span>
+              {events.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No department events or activities scheduled yet.
+                </p>
+              ) : (
+                events.map((ev) => (
+                  <div key={ev.id} className="py-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
+                      <span className="font-mono text-xs text-blue-700 tabular-nums">
+                        {ev.registrations}/{ev.capacity}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-600">{ev.description}</p>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
-                  </p>
-                  <p className="mt-1.5 text-xs text-slate-600">{ev.description}</p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>

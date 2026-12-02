@@ -29,6 +29,9 @@ export const AdminDashboard: React.FC = () => {
     reportedItems,
     suspiciousOpportunities,
     communityPosts,
+    studyMaterials,
+    events,
+    activityLogs,
     platformSettings,
     activeDashboardTab,
     setActiveDashboardTab,
@@ -59,8 +62,7 @@ export const AdminDashboard: React.FC = () => {
   const openSuspiciousCount = suspiciousOpportunities.filter(
     (o) => o.status === 'Under Review'
   ).length;
-  const approvedCollegesCount =
-    178 + pendingColleges.filter((c) => c.status === 'Approved').length;
+  const approvedCollegesCount = pendingColleges.filter((c) => c.status === 'Approved').length;
 
   return (
     <DashboardShell
@@ -86,11 +88,11 @@ export const AdminDashboard: React.FC = () => {
           {/* 4 KPI Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
             {[
-              { label: 'Total Colleges', value: String(approvedCollegesCount), Icon: Building2, tone: 'text-blue-700' },
-              { label: 'Total Students', value: '24,560', Icon: Users, tone: 'text-emerald-700' },
+              { label: 'Verified Colleges', value: String(approvedCollegesCount), Icon: Building2, tone: 'text-blue-700' },
+              { label: 'Registered Users', value: String(platformUsers.length), Icon: Users, tone: 'text-emerald-700' },
               {
-                label: 'Total Posts',
-                value: (8909 + communityPosts.length).toLocaleString(),
+                label: 'Community Posts',
+                value: communityPosts.length.toLocaleString(),
                 Icon: Activity,
                 tone: 'text-indigo-700',
               },
@@ -127,55 +129,61 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               </div>
 
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 pr-3 font-semibold">College Name</th>
-                      <th className="py-2 pr-3 font-semibold">Location</th>
-                      <th className="py-2 pr-3 font-semibold">Applied On</th>
-                      <th className="py-2 text-right font-semibold">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {pendingColleges.map((c) => (
-                      <tr key={c.id}>
-                        <td className="py-3 pr-3 font-semibold text-slate-900">{c.name}</td>
-                        <td className="py-3 pr-3 text-slate-600">{c.location}</td>
-                        <td className="py-3 pr-3 text-slate-500 tabular-nums">{c.appliedOn}</td>
-                        <td className="py-3 text-right">
-                          {c.status === 'Pending' ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => reviewPendingCollege(c.id, 'Approved')}
-                                className="rounded-md bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => reviewPendingCollege(c.id, 'Rejected')}
-                                className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          ) : (
-                            <span
-                              className={`font-semibold ${
-                                c.status === 'Approved' ? 'text-emerald-700' : 'text-rose-700'
-                              }`}
-                            >
-                              {c.status}
-                            </span>
-                          )}
-                        </td>
+              {pendingColleges.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No pending college verification requests.
+                </p>
+              ) : (
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3 font-semibold">College Name</th>
+                        <th className="py-2 pr-3 font-semibold">Location</th>
+                        <th className="py-2 pr-3 font-semibold">Applied On</th>
+                        <th className="py-2 text-right font-semibold">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pendingColleges.map((c) => (
+                        <tr key={c.id}>
+                          <td className="py-3 pr-3 font-semibold text-slate-900">{c.name}</td>
+                          <td className="py-3 pr-3 text-slate-600">{c.location}</td>
+                          <td className="py-3 pr-3 text-slate-500 tabular-nums">{c.appliedOn}</td>
+                          <td className="py-3 text-right">
+                            {c.status === 'Pending' ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => reviewPendingCollege(c.id, 'Approved')}
+                                  className="rounded-md bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => reviewPendingCollege(c.id, 'Rejected')}
+                                  className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className={`font-semibold ${
+                                  c.status === 'Approved' ? 'text-emerald-700' : 'text-rose-700'
+                                }`}
+                              >
+                                {c.status}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5">
@@ -190,106 +198,112 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               </div>
               <div className="mt-3 divide-y divide-slate-100">
-                {reportedItems.map((r) => (
-                  <div key={r.id} className="py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{r.title}</p>
-                      <span
-                        className={`text-xs font-semibold ${
-                          r.status === 'Open'
-                            ? 'text-amber-700'
-                            : r.status === 'Removed'
-                            ? 'text-rose-700'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {r.status}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {r.date} · {r.category} · {r.reason}
-                    </p>
-                  </div>
-                ))}
-                {suspiciousOpportunities.slice(0, 1).map((so) => (
-                  <div key={so.id} className="py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{so.title}</p>
-                      <button
-                        type="button"
-                        onClick={() => setActiveDashboardTab('opportunities')}
-                        className="text-xs font-semibold text-rose-700 hover:underline shrink-0"
-                      >
-                        Review
-                      </button>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {so.submittedOn} · {so.flagReason}
-                    </p>
-                  </div>
-                ))}
+                {reportedItems.length === 0 && suspiciousOpportunities.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-slate-500">
+                    No reported items or flagged opportunities.
+                  </p>
+                ) : (
+                  <>
+                    {reportedItems.map((r) => (
+                      <div key={r.id} className="py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900">{r.title}</p>
+                          <span
+                            className={`text-xs font-semibold ${
+                              r.status === 'Open'
+                                ? 'text-amber-700'
+                                : r.status === 'Removed'
+                                ? 'text-rose-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {r.date} · {r.category} · {r.reason}
+                        </p>
+                      </div>
+                    ))}
+                    {suspiciousOpportunities.slice(0, 1).map((so) => (
+                      <div key={so.id} className="py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900">{so.title}</p>
+                          <button
+                            type="button"
+                            onClick={() => setActiveDashboardTab('opportunities')}
+                            className="text-xs font-semibold text-rose-700 hover:underline shrink-0"
+                          >
+                            Review
+                          </button>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {so.submittedOn} · {so.flagReason}
+                        </p>
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Platform Activity Chart + Quick Links */}
+          {/* Live Ecosystem Metrics + Quick Links */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-8 rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-slate-100 pb-3">
                 <h2 className="font-display text-base font-bold text-slate-950">
-                  Platform Activity (Oct 12 – Oct 18)
+                  Live Ecosystem Breakdown
                 </h2>
-                <div className="flex items-center gap-4 text-xs text-slate-600">
-                  <span className="font-semibold text-blue-700">Students</span>
-                  <span className="font-semibold text-emerald-700">Posts</span>
-                  <span className="font-semibold text-violet-700">Events</span>
-                </div>
+                <span className="text-xs text-slate-500">Real-time platform counts</span>
               </div>
-              <svg
-                viewBox="0 0 560 170"
-                className="w-full h-44"
-                role="img"
-                aria-label="Platform activity trends chart"
-              >
-                {[30, 70, 110, 145].map((y) => (
-                  <line key={y} x1="40" y1={y} x2="540" y2={y} stroke="#f1f5f9" strokeWidth="1" />
-                ))}
-                {/* Students line */}
-                <polyline
-                  fill="none"
-                  stroke="#2563eb"
-                  strokeWidth="2.5"
-                  points="60,122 135,114 210,104 285,96 360,82 435,66 510,50"
-                />
-                {/* Posts line */}
-                <polyline
-                  fill="none"
-                  stroke="#16a34a"
-                  strokeWidth="2.5"
-                  points="60,134 135,129 210,124 285,116 360,108 435,98 510,88"
-                />
-                {/* Events line */}
-                <polyline
-                  fill="none"
-                  stroke="#7c3aed"
-                  strokeWidth="2.5"
-                  points="60,142 135,139 210,135 285,132 360,125 435,118 510,112"
-                />
-                {['Oct 12', 'Oct 13', 'Oct 14', 'Oct 15', 'Oct 16', 'Oct 17', 'Oct 18'].map(
-                  (d, idx) => (
-                    <text
-                      key={d}
-                      x={60 + idx * 75}
-                      y="163"
-                      textAnchor="middle"
-                      fontSize="10"
-                      fill="#64748b"
-                    >
-                      {d}
-                    </text>
-                  )
-                )}
-              </svg>
+              {communityPosts.length === 0 &&
+              studyMaterials.length === 0 &&
+              events.length === 0 &&
+              platformUsers.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
+                  <p className="text-xs font-medium text-slate-700">
+                    No platform records created yet.
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Live activity bars will update automatically as students, staff, and colleges publish content.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4 tabular-nums">
+                  {[
+                    { label: 'Community Posts', count: communityPosts.length, color: 'bg-blue-600' },
+                    { label: 'Study Materials', count: studyMaterials.length, color: 'bg-emerald-600' },
+                    { label: 'Events & Hackathons', count: events.length, color: 'bg-violet-600' },
+                    { label: 'Registered Accounts', count: platformUsers.length, color: 'bg-slate-800' },
+                  ].map((item) => {
+                    const maxCount = Math.max(
+                      1,
+                      communityPosts.length,
+                      studyMaterials.length,
+                      events.length,
+                      platformUsers.length
+                    );
+                    const widthPct = Math.round((item.count / maxCount) * 100);
+                    return (
+                      <div key={item.label}>
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="font-medium text-slate-700">{item.label}</span>
+                          <span className="font-mono font-semibold text-slate-950">
+                            {item.count}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${item.color}`}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5">
@@ -331,43 +345,49 @@ export const AdminDashboard: React.FC = () => {
             </p>
           </div>
           <div className="divide-y divide-slate-100">
-            {pendingColleges.map((c) => (
-              <div
-                key={c.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4"
-              >
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-950">{c.name}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                    {c.location} · {c.aisheCode} · {c.officialEmail} · Applied {c.appliedOn}
-                  </p>
+            {pendingColleges.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                No colleges awaiting verification.
+              </p>
+            ) : (
+              pendingColleges.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4"
+                >
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-slate-950">{c.name}</h2>
+                    <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                      {c.location} · {c.aisheCode} · {c.officialEmail} · Applied {c.appliedOn}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => reviewPendingCollege(c.id, 'Approved')}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+                        c.status === 'Approved'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      }`}
+                    >
+                      {c.status === 'Approved' ? 'Verified' : 'Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reviewPendingCollege(c.id, 'Rejected')}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+                        c.status === 'Rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      }`}
+                    >
+                      {c.status === 'Rejected' ? 'Rejected' : 'Reject'}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => reviewPendingCollege(c.id, 'Approved')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                      c.status === 'Approved'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                  >
-                    {c.status === 'Approved' ? 'Verified' : 'Approve'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => reviewPendingCollege(c.id, 'Rejected')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                      c.status === 'Rejected'
-                        ? 'bg-rose-100 text-rose-800'
-                        : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
-                    }`}
-                  >
-                    {c.status === 'Rejected' ? 'Rejected' : 'Reject'}
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -400,66 +420,72 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 text-slate-500">
-                <tr>
-                  <th className="py-2.5 pr-4 font-semibold">User</th>
-                  <th className="py-2.5 pr-4 font-semibold">Organization</th>
-                  <th className="py-2.5 pr-4 font-semibold">Role</th>
-                  <th className="py-2.5 pr-4 font-semibold">Status</th>
-                  <th className="py-2.5 text-right font-semibold">Account Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50">
-                    <td className="py-3 pr-4">
-                      <p className="font-semibold text-slate-900">{u.name}</p>
-                      <p className="text-slate-500">{u.email}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-slate-600">{u.organization}</td>
-                    <td className="py-3 pr-4">
-                      <select
-                        value={u.role}
-                        onChange={(e) =>
-                          updateUserRoleOrStatus(u.id, { role: e.target.value as UserRole })
-                        }
-                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium capitalize"
-                      >
-                        <option value="student">Student</option>
-                        <option value="staff">Staff</option>
-                        <option value="college">College</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span
-                        className={`font-semibold ${
-                          u.status === 'Active' ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
-                      >
-                        {u.status}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateUserRoleOrStatus(u.id, {
-                            status: u.status === 'Active' ? 'Suspended' : 'Active',
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        {u.status === 'Active' ? 'Suspend' : 'Restore'}
-                      </button>
-                    </td>
+          {filteredUsers.length === 0 ? (
+            <p className="py-8 text-center text-xs text-slate-500">
+              No registered user accounts match the current filter.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 text-slate-500">
+                  <tr>
+                    <th className="py-2.5 pr-4 font-semibold">User</th>
+                    <th className="py-2.5 pr-4 font-semibold">Organization</th>
+                    <th className="py-2.5 pr-4 font-semibold">Role</th>
+                    <th className="py-2.5 pr-4 font-semibold">Status</th>
+                    <th className="py-2.5 text-right font-semibold">Account Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUsers.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50">
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-slate-900">{u.name}</p>
+                        <p className="text-slate-500">{u.email}</p>
+                      </td>
+                      <td className="py-3 pr-4 text-slate-600">{u.organization}</td>
+                      <td className="py-3 pr-4">
+                        <select
+                          value={u.role}
+                          onChange={(e) =>
+                            updateUserRoleOrStatus(u.id, { role: e.target.value as UserRole })
+                          }
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium capitalize"
+                        >
+                          <option value="student">Student</option>
+                          <option value="staff">Staff</option>
+                          <option value="college">College</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span
+                          className={`font-semibold ${
+                            u.status === 'Active' ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateUserRoleOrStatus(u.id, {
+                              status: u.status === 'Active' ? 'Suspended' : 'Active',
+                            })
+                          }
+                          className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          {u.status === 'Active' ? 'Suspend' : 'Restore'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -475,52 +501,58 @@ export const AdminDashboard: React.FC = () => {
             </p>
           </div>
           <div className="divide-y divide-slate-100">
-            {reportedItems.map((item) => (
-              <div key={item.id} className="py-4 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">
-                      {item.category} · Reported by {item.reportedBy} · {item.date}
-                    </p>
-                    <h2 className="font-display text-sm font-bold text-slate-950">{item.title}</h2>
-                  </div>
-                  <span
-                    className={`text-xs font-semibold ${
-                      item.status === 'Open'
-                        ? 'text-amber-700'
-                        : item.status === 'Removed'
-                        ? 'text-rose-700'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                </div>
-                <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                  Author: <span className="font-semibold">{item.targetAuthor}</span> — &ldquo;
-                  {item.excerpt}&rdquo;
-                </p>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-xs text-rose-700 font-medium">Reason: {item.reason}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => moderateReportedItem(item.id, 'Dismissed')}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            {reportedItems.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                Moderation queue is clear. No reported posts or materials.
+              </p>
+            ) : (
+              reportedItems.map((item) => (
+                <div key={item.id} className="py-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">
+                        {item.category} · Reported by {item.reportedBy} · {item.date}
+                      </p>
+                      <h2 className="font-display text-sm font-bold text-slate-950">{item.title}</h2>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold ${
+                        item.status === 'Open'
+                          ? 'text-amber-700'
+                          : item.status === 'Removed'
+                          ? 'text-rose-700'
+                          : 'text-slate-500'
+                      }`}
                     >
-                      Dismiss Report
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moderateReportedItem(item.id, 'Removed')}
-                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                    >
-                      Remove Content
-                    </button>
+                      {item.status}
+                    </span>
+                  </div>
+                  <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                    Author: <span className="font-semibold">{item.targetAuthor}</span> — &ldquo;
+                    {item.excerpt}&rdquo;
+                  </p>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs text-rose-700 font-medium">Reason: {item.reason}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => moderateReportedItem(item.id, 'Dismissed')}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Dismiss Report
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moderateReportedItem(item.id, 'Removed')}
+                        className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                      >
+                        Remove Content
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -542,54 +574,60 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {suspiciousOpportunities.map((opp) => (
-              <div key={opp.id} className="py-4 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-medium text-rose-700">
-                      {opp.riskLevel} Risk · {opp.source} · Flagged {opp.submittedOn}
-                    </p>
-                    <h2 className="mt-0.5 font-display text-base font-bold text-slate-950">
-                      {opp.title}
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-600">
-                      Flag Reason: <span className="font-medium">{opp.flagReason}</span>
-                    </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                      Target URL: {opp.externalUrl}
-                    </p>
+            {suspiciousOpportunities.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                No suspicious or flagged internship opportunities at this time.
+              </p>
+            ) : (
+              suspiciousOpportunities.map((opp) => (
+                <div key={opp.id} className="py-4 space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-medium text-rose-700">
+                        {opp.riskLevel} Risk · {opp.source} · Flagged {opp.submittedOn}
+                      </p>
+                      <h2 className="mt-0.5 font-display text-base font-bold text-slate-950">
+                        {opp.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Flag Reason: <span className="font-medium">{opp.flagReason}</span>
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                        Target URL: {opp.externalUrl}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold ${
+                        opp.status === 'Under Review'
+                          ? 'text-amber-700'
+                          : opp.status === 'Verified Safe'
+                          ? 'text-emerald-700'
+                          : 'text-rose-700'
+                      }`}
+                    >
+                      {opp.status}
+                    </span>
                   </div>
-                  <span
-                    className={`text-xs font-semibold ${
-                      opp.status === 'Under Review'
-                        ? 'text-amber-700'
-                        : opp.status === 'Verified Safe'
-                        ? 'text-emerald-700'
-                        : 'text-rose-700'
-                    }`}
-                  >
-                    {opp.status}
-                  </span>
-                </div>
 
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => reviewSuspiciousOpportunity(opp.id, 'Verified Safe')}
-                    className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Mark Verified Safe
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => reviewSuspiciousOpportunity(opp.id, 'Taken Down')}
-                    className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                  >
-                    Take Down Opportunity
-                  </button>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => reviewSuspiciousOpportunity(opp.id, 'Verified Safe')}
+                      className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Mark Verified Safe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reviewSuspiciousOpportunity(opp.id, 'Taken Down')}
+                      className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                    >
+                      Take Down Opportunity
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -691,29 +729,18 @@ export const AdminDashboard: React.FC = () => {
               Recent Platform Activity Log
             </h2>
             <div className="mt-3 divide-y divide-slate-100 text-xs">
-              {[
-                {
-                  event: 'ABC Engineering College published AI & Web Hackathon 2026',
-                  time: '12 mins ago',
-                },
-                {
-                  event: 'Prof. Ananya Sharma uploaded Operating Systems Lab Manual',
-                  time: '2 hours ago',
-                },
-                {
-                  event: 'Automated scam detector flagged "Guaranteed MNC Internship"',
-                  time: '4 hours ago',
-                },
-                {
-                  event: 'Green Valley College submitted AISHE verification documents',
-                  time: '1 day ago',
-                },
-              ].map((log, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-3 py-3">
-                  <span className="text-slate-800">{log.event}</span>
-                  <span className="text-slate-400 shrink-0 tabular-nums">{log.time}</span>
-                </div>
-              ))}
+              {activityLogs.length === 0 ? (
+                <p className="py-8 text-center text-slate-500">
+                  No platform activity recorded yet.
+                </p>
+              ) : (
+                activityLogs.map((log) => (
+                  <div key={log.id} className="flex items-center justify-between gap-3 py-3">
+                    <span className="text-slate-800">{log.event}</span>
+                    <span className="text-slate-400 shrink-0 tabular-nums">{log.time}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
