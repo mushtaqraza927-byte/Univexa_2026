@@ -79,17 +79,6 @@ export const HomePage: React.FC = () => {
       ],
       Icon: UserCheck,
     },
-    {
-      role: 'admin',
-      title: 'Admin Console',
-      subtitle: 'Platform trust & moderation',
-      highlights: [
-        'Verify colleges & manage roles',
-        'Moderate posts & flagged offers',
-        'Platform analytics & settings',
-      ],
-      Icon: ShieldCheck,
-    },
   ];
 
   return (
@@ -255,8 +244,8 @@ export const HomePage: React.FC = () => {
                   Built for Every Campus Role
                 </h2>
                   <p className="mt-2 max-w-2xl text-sm sm:text-base text-slate-600">
-                  Dedicated portals for students, colleges, faculty staff, and platform
-                  administrators. Sign in or create an account with your campus role.
+                  Dedicated portals for students, colleges, and faculty staff. Sign in or create an
+                  account with your campus role.
                 </p>
               </div>
               <button
@@ -269,7 +258,7 @@ export const HomePage: React.FC = () => {
               </button>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {rolePortals.map(({ role, title, subtitle, highlights, Icon }) => (
                 <div
                   key={role}
@@ -409,10 +398,20 @@ export const HomePage: React.FC = () => {
               </ul>
             </div>
 
-            {/* Copyright */}
-            <div className="md:col-span-2 md:text-right">
-              <p className="text-sm font-medium text-white">© 2026 Univexa.</p>
-              <p className="mt-1 text-xs text-slate-400">All rights reserved.</p>
+            {/* Admin Panel & Copyright */}
+            <div className="md:col-span-2 md:text-right flex flex-col md:items-end justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-white">© 2026 Univexa.</p>
+                <p className="mt-1 text-xs text-slate-400">All rights reserved.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('login', { role: 'admin' })}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/60 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-blue-400 hover:bg-slate-800 hover:text-white transition-colors w-fit"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-300" />
+                Admin Panel
+              </button>
             </div>
           </div>
         </div>

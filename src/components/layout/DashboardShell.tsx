@@ -281,7 +281,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                       { id: 'student', label: 'Student Dashboard' },
                       { id: 'college', label: 'College Dashboard' },
                       { id: 'staff', label: 'Staff Dashboard' },
-                      { id: 'admin', label: 'Admin Dashboard' },
+                      ...(activeRole === 'admin'
+                        ? [{ id: 'admin' as UserRole, label: 'Admin Dashboard' }]
+                        : []),
                     ] as { id: UserRole; label: string }[]
                   ).map((r) => (
                     <button

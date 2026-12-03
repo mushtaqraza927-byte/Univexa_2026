@@ -119,7 +119,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           </div>
 
           <div className="mt-6 space-y-3">
-            {(['student', 'college', 'staff', 'admin'] as UserRole[]).map((role) => {
+            {(['student', 'college', 'staff'] as UserRole[]).map((role) => {
               const item = ROLE_META[role];
               const ItemIcon = item.Icon;
               return (
@@ -168,6 +168,22 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             </span>
           </div>
         </div>
+
+        <footer className="mt-8 flex items-center justify-center gap-4 text-xs text-slate-500">
+          <span>© 2026 Univexa</span>
+          <span aria-hidden="true">•</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedAuthRole('admin');
+              navigateTo('login', { role: 'admin' });
+            }}
+            className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-slate-950 transition-colors"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
+            Admin Panel
+          </button>
+        </footer>
       </div>
     );
   }
@@ -179,22 +195,29 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         <div className="md:col-span-7 p-6 sm:p-9">
           <div className="flex items-center justify-between">
             <UnivexaLogo showTagline size="sm" onClick={() => navigateTo('home')} />
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {(['student', 'college', 'staff', 'admin'] as UserRole[]).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setSelectedAuthRole(r)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    selectedAuthRole === r
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  {ROLE_META[r].label}
-                </button>
-              ))}
-            </div>
+            {selectedAuthRole === 'admin' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-800">
+                <ShieldCheck className="h-3.5 w-3.5 text-slate-700" />
+                Admin Panel
+              </span>
+            ) : (
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                {(['student', 'college', 'staff'] as UserRole[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setSelectedAuthRole(r)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      selectedAuthRole === r
+                        ? 'bg-white text-slate-950 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {ROLE_META[r].label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <h1 className="mt-7 font-display text-2xl font-bold text-slate-950">
@@ -366,9 +389,11 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           <p className="mt-2.5 text-sm text-slate-600 leading-relaxed max-w-xs">{meta.heroSub}</p>
 
           <div className="mt-8 w-full rounded-xl border border-white/80 bg-white/80 p-4 text-left space-y-2 text-xs text-slate-600">
-            <p className="font-semibold text-slate-900">Select Portal Role</p>
-            <div className="grid grid-cols-2 gap-2">
-              {(['student', 'college', 'staff', 'admin'] as UserRole[]).map((r) => (
+            <p className="font-semibold text-slate-900">
+              {selectedAuthRole === 'admin' ? 'Switch to Campus Role' : 'Select Portal Role'}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {(['student', 'college', 'staff'] as UserRole[]).map((r) => (
                 <button
                   key={r}
                   type="button"
@@ -386,6 +411,26 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           </div>
         </div>
       </div>
+
+      <footer className="mt-8 flex items-center justify-center gap-4 text-xs text-slate-500">
+        <span>© 2026 Univexa</span>
+        <span aria-hidden="true">•</span>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedAuthRole('admin');
+            navigateTo('login', { role: 'admin' });
+          }}
+          className={`inline-flex items-center gap-1.5 font-semibold transition-colors ${
+            selectedAuthRole === 'admin'
+              ? 'text-blue-700'
+              : 'text-slate-600 hover:text-slate-950'
+          }`}
+        >
+          <ShieldCheck className="h-3.5 w-3.5" />
+          Admin Panel
+        </button>
+      </footer>
     </div>
   );
 };
