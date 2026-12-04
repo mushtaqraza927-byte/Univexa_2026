@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
+  Hash,
   Lock,
   Mail,
   ShieldCheck,
@@ -78,6 +79,7 @@ const ROLE_META: Record<
 
 export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ mode }) => {
   const { selectedAuthRole, setSelectedAuthRole, navigateTo, loginAsRole, notify } = useAppState();
+  const [usn, setUsn] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -92,7 +94,10 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!email.trim() || !password.trim()) {
+    const hasStudentIdentifier =
+      selectedAuthRole === 'student' ? Boolean(email.trim() || usn.trim()) : Boolean(email.trim());
+
+    if (!hasStudentIdentifier || !password.trim()) {
       setErrorMsg('Please enter your credentials to continue.');
       return;
     }
@@ -103,8 +108,9 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     loginAsRole(
       selectedAuthRole,
       fullName.trim() || undefined,
-      email.trim(),
-      collegeName.trim() || undefined
+      email.trim() || undefined,
+      selectedAuthRole === 'admin' ? undefined : collegeName.trim() || undefined,
+      selectedAuthRole === 'student' ? usn.trim() || undefined : undefined
     );
   };
 
@@ -112,6 +118,17 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-12">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-sm">
+          <div className="mb-4 flex items-center justify-start">
+            <button
+              type="button"
+              onClick={() => navigateTo('home')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Home
+            </button>
+          </div>
+
           <div className="flex flex-col items-center text-center">
             <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
             <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">Login</h1>
@@ -147,15 +164,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             })}
           </div>
 
-          <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-5 text-xs">
-            <button
-              type="button"
-              onClick={() => navigateTo('home')}
-              className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-slate-900"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
-            </button>
+          <div className="mt-6 flex items-center justify-center border-t border-slate-100 pt-5 text-xs">
             <span className="text-slate-500">
               Don&apos;t have an account?{' '}
               <button
@@ -193,34 +202,28 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12">
         {/* Left Form Column */}
         <div className="md:col-span-7 p-6 sm:p-9">
-          <div className="flex items-center justify-between">
-            <UnivexaLogo showTagline size="sm" onClick={() => navigateTo('home')} />
-            {selectedAuthRole === 'admin' ? (
+          <div className="flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => navigateTo('home')}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Home
+            </button>
+            {selectedAuthRole === 'admin' && (
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-800">
                 <ShieldCheck className="h-3.5 w-3.5 text-slate-700" />
                 Admin Panel
               </span>
-            ) : (
-              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-                {(['student', 'college', 'staff'] as UserRole[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setSelectedAuthRole(r)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      selectedAuthRole === r
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    {ROLE_META[r].label}
-                  </button>
-                ))}
-              </div>
             )}
           </div>
 
-          <h1 className="mt-7 font-display text-2xl font-bold text-slate-950">
+          <div className="mt-5">
+            <UnivexaLogo showTagline size="sm" onClick={() => navigateTo('home')} />
+          </div>
+
+          <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">
             {mode === 'login' ? meta.loginTitle : meta.registerTitle}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
@@ -236,6 +239,22 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           )}
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            {selectedAuthRole === 'student' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">USN</label>
+                <div className="relative">
+                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={usn}
+                    onChange={(e) => setUsn(e.target.value.toUpperCase())}
+                    placeholder="Enter your USN"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
             {mode === 'register' && (
               <>
                 <div>
@@ -253,21 +272,23 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    College / Institution Name
-                  </label>
-                  <div className="relative">
-                    <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={collegeName}
-                      onChange={(e) => setCollegeName(e.target.value)}
-                      placeholder="Enter college or institution name"
-                      className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                    />
+                {selectedAuthRole !== 'admin' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      College / Institution Name
+                    </label>
+                    <div className="relative">
+                      <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={collegeName}
+                        onChange={(e) => setCollegeName(e.target.value)}
+                        placeholder="Enter college or institution name"
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
 
@@ -340,16 +361,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             </button>
           </form>
 
-          <div className="mt-6 flex items-center justify-between text-xs text-slate-500">
-            <button
-              type="button"
-              onClick={() => navigateTo('home')}
-              className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-950"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
-            </button>
-
+          <div className="mt-6 flex items-center justify-center border-t border-slate-100 pt-4 text-xs text-slate-500">
             {mode === 'login' ? (
               <span>
                 Don&apos;t have an account?{' '}

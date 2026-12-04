@@ -105,7 +105,7 @@ const ECOSYSTEM_NODES: EcosystemNode[] = [
   },
   {
     id: 'careers',
-    label: 'Placements & Career AI',
+    label: 'Placements & Career Pilot',
     caption: 'Bridges skill gaps with CareerPilot roadmaps, resume reviews, and placement alerts.',
     angleClass: 'bottom-1 left-1/2 -translate-x-1/2 translate-y-1/2',
     bgClass: 'bg-amber-500 text-white border-amber-400',

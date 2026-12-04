@@ -120,7 +120,8 @@ interface AppContextValue extends PersistedState {
     role: UserRole,
     customName?: string,
     customEmail?: string,
-    customCollege?: string
+    customCollege?: string,
+    customUsn?: string
   ) => void;
   logout: () => void;
   notify: (text: string) => void;
@@ -222,7 +223,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     role: UserRole,
     customName?: string,
     customEmail?: string,
-    customCollege?: string
+    customCollege?: string,
+    customUsn?: string
   ) => {
     setActiveRole(role);
     setSelectedAuthRole(role);
@@ -231,6 +233,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cleanName = customName?.trim() || '';
     const cleanEmail = customEmail?.trim() || '';
     const cleanCollege = customCollege?.trim() || '';
+    const cleanUsn = customUsn?.trim() || '';
 
     setState((prev) => {
       const next = { ...prev };
@@ -240,6 +243,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           name: cleanName || prev.studentProfile.name,
           email: cleanEmail || prev.studentProfile.email,
           college: cleanCollege || prev.studentProfile.college,
+          rollNo: cleanUsn || prev.studentProfile.rollNo,
         };
       } else if (role === 'staff') {
         next.staffProfile = {
