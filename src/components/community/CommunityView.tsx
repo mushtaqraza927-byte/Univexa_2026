@@ -1,13 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Hash,
   Heart,
+  LogOut,
+  Mail,
   MessageSquare,
   Plus,
   Search,
   Send,
   Share2,
+  Trash2,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { CommunityPost } from '../../types/univexa';
@@ -24,30 +30,67 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
     staffProfile,
     collegeProfile,
     activeRole,
+    activeUserEmail,
     createCommunityPost,
     createCommunityGroup,
+    deleteCommunityGroup,
     toggleLikePost,
+    shareCommunityPost,
     addCommentToPost,
     toggleJoinCommunity,
     navigateTo,
     notify,
   } = useAppState();
 
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'All' | CommunityPost['category']>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [newContent, setNewContent] = useState('');
-  const [newCategory, setNewCategory] = useState<CommunityPost['category']>('Discussions');
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchFocused(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
+
+  const [problemText, setProblemText] = useState('');
+  const [newCategory, setNewCategory] = useState<CommunityPost['category']>('General Discussion');
   const [newTags, setNewTags] = useState('');
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
 
-  const [groupFormOpen, setGroupFormOpen] = useState(false);
+  const [communityModalMode, setCommunityModalMode] = useState<'create' | 'add-other' | null>(null);
   const [groupForm, setGroupForm] = useState({
     name: '',
     category: 'Technical',
     description: '',
+    otherOwnerEmail: '',
+    otherOwnerName: '',
   });
+
+  const loggedInEmail =
+    (activeRole === 'student'
+      ? studentProfile.email.trim()
+      : activeRole === 'staff'
+      ? staffProfile.email.trim()
+      : activeRole === 'college'
+      ? collegeProfile.placementEmail.trim()
+      : '') ||
+    activeUserEmail?.trim() ||
+    '';
 
   const authorName =
     activeRole === 'staff'
@@ -67,57 +110,160 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       ? 'Univexa'
       : studentProfile.college.trim() || 'Campus Network';
 
-  const filteredPosts = useMemo(() => {
+  const currentUserKey = `${activeRole || 'user'}:${
+    loggedInEmail.toLowerCase() || authorName.toLowerCase()
+  }`;
+
+  const selectedCommunity = useMemo(
+    () => communities.find((c) => c.id === selectedCommunityId) ?? null,
+    [communities, selectedCommunityId]
+  );
+
+  const matchesPostQuery = (p: CommunityPost, rawQuery: string) => {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return true;
+    const qTag = q.replace(/^#+/, '');
+    return (
+      (p.content ?? '').toLowerCase().includes(q) ||
+      (p.author ?? '').toLowerCase().includes(q) ||
+      (p.authorEmail ?? '').toLowerCase().includes(q) ||
+      (p.college ?? '').toLowerCase().includes(q) ||
+      (p.category ?? '').toLowerCase().includes(q) ||
+      (p.communityName ?? '').toLowerCase().includes(q) ||
+      (p.tags ?? []).some((t) => (t ?? '').toLowerCase().replace(/^#+/, '').includes(qTag || q)) ||
+      (p.comments ?? []).some(
+        (c) =>
+          (c.text ?? '').toLowerCase().includes(q) ||
+          (c.author ?? '').toLowerCase().includes(q) ||
+          (c.authorEmail ?? '').toLowerCase().includes(q)
+      )
+    );
+  };
+
+  const visiblePosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return communityPosts.filter((p) => {
-      const matchesCat = filter === 'All' || p.category === filter;
-      const matchesSearch =
-        !q ||
-        p.content.toLowerCase().includes(q) ||
-        p.author.toLowerCase().includes(q) ||
-        p.college.toLowerCase().includes(q) ||
-        p.tags.some((t) => t.toLowerCase().includes(q));
-      return matchesCat && matchesSearch;
+      if (selectedCommunity) {
+        if (p.communityId !== selectedCommunity.id) return false;
+      } else if (!q) {
+        if (p.communityId) return false;
+        if (filter !== 'All' && p.category !== filter) return false;
+      } else {
+        if (filter !== 'All' && p.category !== filter) return false;
+      }
+
+      return matchesPostQuery(p, q);
     });
-  }, [communityPosts, filter, searchQuery]);
+  }, [communityPosts, selectedCommunity, filter, searchQuery]);
+
+  const filteredCommunities = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return communities;
+    return communities.filter(
+      (g) =>
+        (g.name ?? '').toLowerCase().includes(q) ||
+        (g.category ?? '').toLowerCase().includes(q) ||
+        (g.description ?? '').toLowerCase().includes(q) ||
+        (g.ownerEmail ?? '').toLowerCase().includes(q) ||
+        (g.ownerName ?? '').toLowerCase().includes(q)
+    );
+  }, [communities, searchQuery]);
 
   const handlePublishPost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newContent.trim()) return;
+    if (!problemText.trim()) return;
+
+    if (selectedCommunity && !selectedCommunity.joined) {
+      notify(`Join "${selectedCommunity.name}" first to share a post inside it.`);
+      return;
+    }
+
     const parsedTags = newTags
-      .split(',')
-      .map((t) => t.trim().replace(/^#/, ''))
+      .split(/[,\s]+/)
+      .map((t) => t.trim().replace(/^#+/, ''))
       .filter(Boolean);
+
     createCommunityPost({
       author: authorName,
+      authorEmail: loggedInEmail || 'Not provided',
       college: authorCollege,
-      category: newCategory,
-      content: newContent.trim(),
-      tags: parsedTags.length > 0 ? parsedTags : ['Intercollege'],
+      category: selectedCommunity ? 'Discussions' : newCategory,
+      communityId: selectedCommunity?.id,
+      communityName: selectedCommunity?.name,
+      content: problemText.trim(),
+      tags: parsedTags.length > 0 ? parsedTags : ['General'],
     });
-    setNewContent('');
+    setProblemText('');
     setNewTags('');
     setComposerOpen(false);
   };
 
-  const handleCreateGroup = (e: React.FormEvent) => {
+  const handleCreateOrAddCommunity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!groupForm.name.trim()) return;
-    createCommunityGroup({
-      name: groupForm.name.trim(),
-      category: groupForm.category.trim() || 'General',
-      description: groupForm.description.trim() || 'Intercollege discussion and peer collaboration circle.',
+
+    if (communityModalMode === 'create') {
+      createCommunityGroup({
+        name: groupForm.name.trim(),
+        category: groupForm.category.trim() || 'General',
+        description:
+          groupForm.description.trim() ||
+          'Intercollege discussion and peer problem-solving community.',
+        ownerKey: currentUserKey,
+        ownerEmail: loggedInEmail || 'Not provided',
+        ownerName: authorName,
+        joined: true,
+      });
+    } else if (communityModalMode === 'add-other') {
+      const otherEmail = groupForm.otherOwnerEmail.trim() || 'peer@college.edu.in';
+      createCommunityGroup({
+        name: groupForm.name.trim(),
+        category: groupForm.category.trim() || 'General',
+        description:
+          groupForm.description.trim() || 'Community created by another campus member.',
+        ownerKey: `other:${otherEmail.toLowerCase()}`,
+        ownerEmail: otherEmail,
+        ownerName: groupForm.otherOwnerName.trim() || 'Community Lead',
+        joined: false,
+      });
+    }
+
+    setGroupForm({
+      name: '',
+      category: 'Technical',
+      description: '',
+      otherOwnerEmail: '',
+      otherOwnerName: '',
     });
-    setGroupForm({ name: '', category: 'Technical', description: '' });
-    setGroupFormOpen(false);
+    setCommunityModalMode(null);
   };
 
   const handleAddComment = (postId: string) => {
+    if (selectedCommunity && !selectedCommunity.joined) {
+      notify(`Join "${selectedCommunity.name}" to reply to problems.`);
+      return;
+    }
     const text = (commentDrafts[postId] || '').trim();
     if (!text) return;
-    addCommentToPost(postId, authorName, authorCollege, text);
+    addCommentToPost(postId, authorName, authorCollege, text, loggedInEmail || undefined);
     setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
     setExpandedComments((prev) => ({ ...prev, [postId]: true }));
+  };
+
+  const handleLike = (postId: string) => {
+    if (selectedCommunity && !selectedCommunity.joined) {
+      notify(`Join "${selectedCommunity.name}" to like posts.`);
+      return;
+    }
+    toggleLikePost(postId);
+  };
+
+  const handleShare = (postId: string) => {
+    if (selectedCommunity && !selectedCommunity.joined) {
+      notify(`Join "${selectedCommunity.name}" to share posts.`);
+      return;
+    }
+    shareCommunityPost(postId);
   };
 
   return (
@@ -137,159 +283,366 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
               Intercollege Community
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Connect with students across colleges, find project teammates, and share academic notes.
+              Share problems in General Discussion or collaborate inside dedicated campus communities.
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigateTo('login-select')}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Sign In for Full Portal
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => navigateTo('login-select')}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+          >
+            Sign In for Full Portal
+          </button>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Main Feed */}
+        {/* Main Discussion / Community Feed */}
         <div className="lg:col-span-8 space-y-5">
-          {/* Toolbar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {(['All', 'Colleges', 'Projects', 'Discussions'] as const).map((tab) => (
+          {/* Top Switcher & Header */}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  key={tab}
                   type="button"
-                  onClick={() => setFilter(tab)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    filter === tab
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                  onClick={() => setSelectedCommunityId(null)}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                    !selectedCommunity
+                      ? 'bg-slate-900 text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  {tab}
+                  General Discussion
                 </button>
-              ))}
+                {selectedCommunity && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">
+                    <Users className="h-3.5 w-3.5" />
+                    {selectedCommunity.name}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-1 sm:flex-initial justify-end">
+                <div ref={searchBoxRef} className="relative flex-1 sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setSearchFocused(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setSearchFocused(true);
+                    }}
+                    placeholder="Search problems, #tags, email, or communities..."
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear community search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+
+                  {searchFocused && searchQuery.trim().length > 0 && (
+                    <div className="absolute left-0 right-0 mt-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-lg z-30 max-h-72 overflow-y-auto">
+                      {filteredCommunities.length === 0 && visiblePosts.length === 0 ? (
+                        <p className="px-3 py-3 text-center text-xs text-slate-500">
+                          No matching posts or communities found.
+                        </p>
+                      ) : (
+                        <div className="space-y-1">
+                          {filteredCommunities.slice(0, 4).map((group) => (
+                            <button
+                              key={`sr-grp-${group.id}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCommunityId(group.id);
+                                setSearchFocused(false);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-slate-900">
+                                  {group.name}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {group.category} · {group.membersCount} members
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                Community
+                              </span>
+                            </button>
+                          ))}
+                          {visiblePosts.slice(0, 5).map((post) => (
+                            <button
+                              key={`sr-post-${post.id}`}
+                              type="button"
+                              onClick={() => {
+                                if (post.communityId) {
+                                  setSelectedCommunityId(post.communityId);
+                                } else {
+                                  setSelectedCommunityId(null);
+                                }
+                                setExpandedComments((prev) => ({ ...prev, [post.id]: true }));
+                                setSearchFocused(false);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-slate-900">
+                                  {post.content}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {post.author} ({post.authorEmail})
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {post.communityName || 'Post'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create Post
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <div className="relative flex-1 sm:w-52">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search posts or colleges..."
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
+            {!selectedCommunity && (
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit">
+                {(['All', 'General Discussion', 'Projects', 'Colleges'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setFilter(tab)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      filter === tab
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setComposerOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Create Post
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* Post Composer */}
+          {/* Selected Community Banner */}
+          {selectedCommunity && (
+            <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/70 via-white to-slate-50 p-5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCommunityId(null)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Back to General Discussion
+                  </button>
+                  <h2 className="font-display text-lg font-bold text-slate-950">
+                    {selectedCommunity.name}
+                  </h2>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {selectedCommunity.category} · {selectedCommunity.membersCount} members
+                    {selectedCommunity.ownerEmail
+                      ? ` · Created by ${selectedCommunity.ownerEmail}`
+                      : ''}
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {selectedCommunity.description}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleJoinCommunity(selectedCommunity.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      selectedCommunity.joined
+                        ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                    }`}
+                  >
+                    {selectedCommunity.joined ? (
+                      <>
+                        <LogOut className="h-3.5 w-3.5" />
+                        Leave Community
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Join Community
+                      </>
+                    )}
+                  </button>
+
+                  {selectedCommunity.ownerKey === currentUserKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const deleted = deleteCommunityGroup(selectedCommunity.id, currentUserKey);
+                        if (deleted) {
+                          setSelectedCommunityId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Community
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Create Post Composer */}
           {composerOpen && (
             <form
               onSubmit={handlePublishPost}
               className="rounded-xl border border-blue-200 bg-white p-5 space-y-4"
             >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-sm font-semibold text-slate-900">
-                  Share with Intercollege Network
-                </h3>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as CommunityPost['category'])}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="Discussions">Discussions</option>
-                  <option value="Projects">Projects</option>
-                  <option value="Colleges">Colleges</option>
-                </select>
-              </div>
-              <textarea
-                rows={3}
-                value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
-                placeholder="Looking for hackathon teammates, sharing study notes, or asking a placement question..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
-                required
-              />
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <input
-                  type="text"
-                  value={newTags}
-                  onChange={(e) => setNewTags(e.target.value)}
-                  placeholder="Tags separated by commas (e.g. React, Hackathon)"
-                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <div className="flex items-center gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setComposerOpen(false)}
-                    className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                  >
-                    Publish Post
-                  </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-950">
+                    {selectedCommunity
+                      ? `Share Post in ${selectedCommunity.name}`
+                      : 'Create Post in General Discussion'}
+                  </h3>
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-600">
+                    <Mail className="h-3.5 w-3.5 text-blue-600" />
+                    Logged in Email:{' '}
+                    <span className="font-semibold text-slate-900">
+                      {loggedInEmail || 'Not set (update in profile or login)'}
+                    </span>
+                  </p>
                 </div>
+
+                {!selectedCommunity && (
+                  <select
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value as CommunityPost['category'])}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="General Discussion">General Discussion</option>
+                    <option value="Projects">Projects</option>
+                    <option value="Colleges">Colleges</option>
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Problem To Be Shared
+                </label>
+                <textarea
+                  rows={3}
+                  value={problemText}
+                  onChange={(e) => setProblemText(e.target.value)}
+                  placeholder="Describe the problem, academic question, or collaboration challenge you want to share..."
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  # Tags
+                </label>
+                <div className="relative">
+                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={newTags}
+                    onChange={(e) => setNewTags(e.target.value)}
+                    placeholder="#react, #dsa, #placements"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs text-slate-800 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen(false)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share Post
+                </button>
               </div>
             </form>
           )}
 
-          {/* Posts List */}
-          {communityPosts.length === 0 ? (
+          {/* Posts Feed */}
+          {visiblePosts.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">No community posts yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Start the first intercollege discussion, project call, or question thread.
+              <p className="text-sm font-semibold text-slate-900">
+                {searchQuery.trim()
+                  ? `No posts match "${searchQuery.trim()}"`
+                  : selectedCommunity
+                  ? `No posts in ${selectedCommunity.name} yet`
+                  : 'No posts in General Discussion yet'}
               </p>
-              <button
-                type="button"
-                onClick={() => setComposerOpen(true)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Create First Post
-              </button>
-            </div>
-          ) : filteredPosts.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">No community posts match your filter</p>
               <p className="mt-1 text-xs text-slate-500">
-                Try clearing the search query or start a new discussion thread.
+                {searchQuery.trim()
+                  ? 'Try another keyword, #tag, or email, or clear your search filter.'
+                  : selectedCommunity
+                  ? 'Be the first member to share a problem and collaborate with peers in this community.'
+                  : 'Share the first problem or question to start an intercollege discussion.'}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter('All');
-                  setSearchQuery('');
-                }}
-                className="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Reset Filters
-              </button>
+              {searchQuery.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setFilter('All');
+                  }}
+                  className="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Clear Search
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen(true)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create Post
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredPosts.map((post) => {
+              {visiblePosts.map((post) => {
                 const isExpanded = Boolean(expandedComments[post.id]);
+                const postComments = post.comments ?? [];
+                const postTags = post.tags ?? [];
                 const postInitials =
-                  post.author
+                  (post.author ?? '')
                     .trim()
                     .split(/\s+/)
                     .filter(Boolean)
@@ -302,45 +655,55 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                     key={post.id}
                     className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300"
                   >
-                    {/* Author Header with unboxed metadata */}
+                    {/* Author Header including Creator Email */}
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 font-display text-xs font-bold text-white">
                           {postInitials}
                         </div>
-                        <div>
-                          <h3 className="text-sm font-semibold text-slate-950">{post.author}</h3>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <h3 className="text-sm font-semibold text-slate-950">{post.author}</h3>
+                            <span className="inline-flex items-center gap-1 text-xs text-blue-700 font-medium">
+                              <Mail className="h-3 w-3 shrink-0" />
+                              {post.authorEmail || 'Email not provided'}
+                            </span>
+                          </div>
                           <p className="text-xs text-slate-500">
-                            {post.college} <span aria-hidden="true">·</span> {post.category}{' '}
-                            <span aria-hidden="true">·</span> {post.createdAt}
+                            {post.college} <span aria-hidden="true">·</span>{' '}
+                            {post.communityName || post.category} <span aria-hidden="true">·</span>{' '}
+                            {post.createdAt}
                           </p>
                         </div>
                       </div>
                     </div>
 
-                    <p className="mt-3.5 text-sm leading-relaxed text-slate-700">{post.content}</p>
+                    {/* Shared Problem Content */}
+                    <p className="mt-3.5 text-sm leading-relaxed text-slate-800 whitespace-pre-line">
+                      {post.content}
+                    </p>
 
-                    {/* Clean unboxed hashtag metadata */}
+                    {/* Tags */}
                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-blue-700">
-                      {post.tags.map((tag) => (
-                        <span key={tag}>#{tag}</span>
+                      {postTags.map((tag, idx) => (
+                        <span key={`${tag}-${idx}`}>#{tag.replace(/^#+/, '')}</span>
                       ))}
                     </div>
 
-                    {/* Action Bar */}
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    {/* Member Interaction Bar: Like, Reply to Problem, Share */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                       <div className="flex items-center gap-5">
                         <button
                           type="button"
-                          onClick={() => toggleLikePost(post.id)}
+                          onClick={() => handleLike(post.id)}
                           className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
                             post.likedByMe
                               ? 'text-rose-600'
-                              : 'text-slate-500 hover:text-slate-900'
+                              : 'text-slate-600 hover:text-slate-950'
                           }`}
                         >
                           <Heart className={`h-4 w-4 ${post.likedByMe ? 'fill-rose-600' : ''}`} />
-                          <span className="tabular-nums">{post.likes}</span>
+                          <span className="tabular-nums">Like ({post.likes})</span>
                         </button>
                         <button
                           type="button"
@@ -350,36 +713,53 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                               [post.id]: !prev[post.id],
                             }))
                           }
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950"
                         >
                           <MessageSquare className="h-4 w-4" />
-                          <span className="tabular-nums">{post.comments.length} Replies</span>
+                          <span className="tabular-nums">
+                            Reply ({postComments.length})
+                          </span>
                         </button>
                       </div>
                       <button
                         type="button"
-                        onClick={() => notify('Post link copied to clipboard.')}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+                        onClick={() => handleShare(post.id)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950"
                       >
                         <Share2 className="h-3.5 w-3.5" />
-                        Share
+                        <span className="tabular-nums">
+                          Share{post.shares ? ` (${post.shares})` : ''}
+                        </span>
                       </button>
                     </div>
 
-                    {/* Comment Drawer */}
+                    {/* Replies to Problem */}
                     {isExpanded && (
                       <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-                        {post.comments.map((c) => (
-                          <div key={c.id} className="rounded-lg bg-slate-50 px-3.5 py-2.5">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-semibold text-slate-900">
-                                {c.author} · <span className="font-normal text-slate-500">{c.college}</span>
-                              </span>
-                              <span className="text-slate-400">{c.createdAt}</span>
+                        {postComments.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            No replies yet. Be the first to help solve this problem.
+                          </p>
+                        ) : (
+                          postComments.map((c) => (
+                            <div key={c.id} className="rounded-lg bg-slate-50 px-3.5 py-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-slate-900">
+                                  {c.author}
+                                  {c.authorEmail ? (
+                                    <span className="font-normal text-blue-700">
+                                      {' '}
+                                      ({c.authorEmail})
+                                    </span>
+                                  ) : null}{' '}
+                                  · <span className="font-normal text-slate-500">{c.college}</span>
+                                </span>
+                                <span className="text-slate-400">{c.createdAt}</span>
+                              </div>
+                              <p className="mt-1 text-xs text-slate-700 leading-relaxed">{c.text}</p>
                             </div>
-                            <p className="mt-1 text-xs text-slate-700 leading-relaxed">{c.text}</p>
-                          </div>
-                        ))}
+                          ))
+                        )}
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -393,7 +773,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                                 handleAddComment(post.id);
                               }
                             }}
-                            placeholder="Write a helpful reply..."
+                            placeholder="Write a reply to this problem..."
                             className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                           />
                           <button
@@ -420,28 +800,45 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-slate-400" />
-                <h2 className="font-display text-base font-bold text-slate-950">
-                  Communities
-                </h2>
+                <h2 className="font-display text-base font-bold text-slate-950">Communities</h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setGroupFormOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                New
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCommunityModalMode((m) => (m === 'create' ? null : 'create'))
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCommunityModalMode((m) => (m === 'add-other' ? null : 'add-other'))
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Add Other
+                </button>
+              </div>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Cross-campus circles for technical prep, projects, and placements.
+              Click any community to view all its posts, join or leave, or create your own circle.
             </p>
 
-            {groupFormOpen && (
+            {communityModalMode && (
               <form
-                onSubmit={handleCreateGroup}
+                onSubmit={handleCreateOrAddCommunity}
                 className="mt-4 rounded-lg border border-blue-200 bg-slate-50 p-3.5 space-y-2.5"
               >
+                <p className="text-xs font-bold text-slate-900">
+                  {communityModalMode === 'create'
+                    ? 'Create Your Community'
+                    : "Add Another User's Community"}
+                </p>
                 <input
                   type="text"
                   required
@@ -450,11 +847,34 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                   placeholder="Community name"
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                 />
+                {communityModalMode === 'add-other' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={groupForm.otherOwnerName}
+                      onChange={(e) =>
+                        setGroupForm((p) => ({ ...p, otherOwnerName: e.target.value }))
+                      }
+                      placeholder="Creator name"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={groupForm.otherOwnerEmail}
+                      onChange={(e) =>
+                        setGroupForm((p) => ({ ...p, otherOwnerEmail: e.target.value }))
+                      }
+                      placeholder="Creator email"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                )}
                 <input
                   type="text"
                   value={groupForm.category}
                   onChange={(e) => setGroupForm((p) => ({ ...p, category: e.target.value }))}
-                  placeholder="Category (e.g. Technical, Design)"
+                  placeholder="Category (e.g. Technical, Placements)"
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                 />
                 <textarea
@@ -467,7 +887,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setGroupFormOpen(false)}
+                    onClick={() => setCommunityModalMode(null)}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600"
                   >
                     Cancel
@@ -476,7 +896,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                     type="submit"
                     className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
                   >
-                    Create
+                    {communityModalMode === 'create' ? 'Create' : 'Add'}
                   </button>
                 </div>
               </form>
@@ -485,38 +905,85 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
             <div className="mt-4 divide-y divide-slate-100">
               {communities.length === 0 ? (
                 <div className="py-6 text-center">
-                  <p className="text-xs font-medium text-slate-700">No communities created yet.</p>
+                  <p className="text-xs font-medium text-slate-700">No communities added yet.</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Create a campus circle to gather peers around shared subjects or projects.
+                    Create your own community or add another user&apos;s community to join.
+                  </p>
+                </div>
+              ) : filteredCommunities.length === 0 ? (
+                <div className="py-6 text-center">
+                  <p className="text-xs font-medium text-slate-700">
+                    No communities match &ldquo;{searchQuery.trim()}&rdquo;.
                   </p>
                 </div>
               ) : (
-                communities.map((group) => (
-                  <div key={group.id} className="py-3.5 first:pt-0 last:pb-0">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
-                        <p className="text-xs text-slate-500 tabular-nums">
-                          {group.category} · {group.membersCount.toLocaleString()} members
-                        </p>
-                        <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                          {group.description}
-                        </p>
+                filteredCommunities.map((group) => {
+                  const isSelected = selectedCommunityId === group.id;
+                  const isCreator = group.ownerKey === currentUserKey;
+                  const postCount = communityPosts.filter((p) => p.communityId === group.id).length;
+
+                  return (
+                    <div
+                      key={group.id}
+                      className={`py-3.5 first:pt-2 last:pb-2 px-2.5 rounded-lg transition-colors ${
+                        isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCommunityId(group.id)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <h3 className="text-sm font-semibold text-slate-900 truncate hover:text-blue-700">
+                            {group.name}
+                          </h3>
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            {group.category} · {group.membersCount} members · {postCount} posts
+                          </p>
+                          {group.ownerEmail && (
+                            <p className="mt-0.5 text-[11px] text-slate-400 truncate">
+                              By {group.ownerEmail}
+                            </p>
+                          )}
+                          <p className="mt-1 text-xs text-slate-600 leading-relaxed line-clamp-2">
+                            {group.description}
+                          </p>
+                        </button>
+
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleJoinCommunity(group.id)}
+                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              group.joined
+                                ? 'border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                                : 'bg-blue-600 text-white hover:bg-blue-700'
+                            }`}
+                          >
+                            {group.joined ? 'Leave' : 'Join'}
+                          </button>
+                          {isCreator && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const deleted = deleteCommunityGroup(group.id, currentUserKey);
+                                if (deleted && isSelected) {
+                                  setSelectedCommunityId(null);
+                                }
+                              }}
+                              aria-label={`Delete ${group.name}`}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Delete
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleJoinCommunity(group.id)}
-                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          group.joined
-                            ? 'border border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200'
-                            : 'bg-blue-600 text-white hover:bg-blue-700'
-                        }`}
-                      >
-                        {group.joined ? 'Joined' : 'Join'}
-                      </button>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

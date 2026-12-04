@@ -26,6 +26,7 @@ export const INITIAL_STUDENT_PROFILE: StudentProfile = {
   college: '',
   branch: '',
   semester: '',
+  section: '',
   rollNo: '',
   cgpa: '',
   bio: '',

@@ -1,13 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  BookMarked,
   BookOpen,
   Bot,
   Briefcase,
   Calendar,
   CheckCircle2,
   Compass,
-  Download,
   FolderKanban,
   Home,
   Plus,
@@ -16,10 +14,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { SkillItem, StudyMaterial } from '../../types/univexa';
+import { SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
+import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { CommunityView } from '../community/CommunityView';
-import { DashboardShell, NavItem } from '../layout/DashboardShell';
+import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
 
 const STUDENT_NAV: NavItem[] = [
   { id: 'overview', label: 'Home', Icon: Home },
@@ -42,9 +41,6 @@ export const StudentDashboard: React.FC = () => {
     activeDashboardTab,
     setActiveDashboardTab,
     updateStudentProfile,
-    toggleBookmarkMaterial,
-    downloadMaterial,
-    addStudyMaterial,
     toggleJoinCommunity,
     toggleJoinProject,
     addProjectListing,
@@ -60,15 +56,38 @@ export const StudentDashboard: React.FC = () => {
   const [newGoalCompany, setNewGoalCompany] = useState('');
   const [newGoalTimeline, setNewGoalTimeline] = useState('');
 
-  const [materialFilter, setMaterialFilter] = useState<'All' | 'Bookmarked' | StudyMaterial['resourceType']>('All');
-  const [showUploadMaterial, setShowUploadMaterial] = useState(false);
-  const [matForm, setMatForm] = useState({
-    title: '',
-    subject: '',
-    semester: studentProfile.semester || 'Semester 1',
-    resourceType: 'PDF Notes' as StudyMaterial['resourceType'],
-    summary: '',
+  const [profileDraft, setProfileDraft] = useState({
+    name: studentProfile.name,
+    rollNo: studentProfile.rollNo,
+    college: studentProfile.college,
+    branch: studentProfile.branch,
+    semester: studentProfile.semester,
+    section: studentProfile.section || '',
+    cgpa: studentProfile.cgpa,
+    bio: studentProfile.bio,
   });
+
+  useEffect(() => {
+    setProfileDraft({
+      name: studentProfile.name,
+      rollNo: studentProfile.rollNo,
+      college: studentProfile.college,
+      branch: studentProfile.branch,
+      semester: studentProfile.semester,
+      section: studentProfile.section || '',
+      cgpa: studentProfile.cgpa,
+      bio: studentProfile.bio,
+    });
+  }, [
+    studentProfile.name,
+    studentProfile.rollNo,
+    studentProfile.college,
+    studentProfile.branch,
+    studentProfile.semester,
+    studentProfile.section,
+    studentProfile.cgpa,
+    studentProfile.bio,
+  ]);
 
   const [showNewProject, setShowNewProject] = useState(false);
   const [projForm, setProjForm] = useState({
@@ -84,21 +103,11 @@ export const StudentDashboard: React.FC = () => {
   const displayName = studentProfile.name.trim() || 'Student';
   const firstName = studentProfile.name.trim().split(/\s+/)[0] || '';
   const displayCollege = studentProfile.college.trim() || 'Univexa Campus';
-
-  const filteredMaterials = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
-    return studyMaterials.filter((m) => {
-      const matchType =
-        materialFilter === 'All' ||
-        (materialFilter === 'Bookmarked' ? Boolean(m.bookmarked) : m.resourceType === materialFilter);
-      const matchSearch =
-        !q ||
-        m.title.toLowerCase().includes(q) ||
-        m.subject.toLowerCase().includes(q) ||
-        m.college.toLowerCase().includes(q);
-      return matchType && matchSearch;
-    });
-  }, [studyMaterials, materialFilter, globalSearch]);
+  const studentOwnerKey = `student:${
+    studentProfile.email.trim().toLowerCase() ||
+    studentProfile.rollNo.trim().toLowerCase() ||
+    displayName.toLowerCase()
+  }`;
 
   const filteredEvents = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -110,6 +119,141 @@ export const StudentDashboard: React.FC = () => {
         ev.type.toLowerCase().includes(q)
     );
   }, [events, globalSearch]);
+
+  const filteredProjects = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return projects.filter(
+      (pr) =>
+        !q ||
+        pr.title.toLowerCase().includes(q) ||
+        pr.domain.toLowerCase().includes(q) ||
+        pr.college.toLowerCase().includes(q) ||
+        pr.techStack.some((t) => t.toLowerCase().includes(q))
+    );
+  }, [projects, globalSearch]);
+
+  const filteredPlacements = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return placements.filter(
+      (pl) =>
+        !q ||
+        pl.company.toLowerCase().includes(q) ||
+        pl.role.toLowerCase().includes(q) ||
+        pl.location.toLowerCase().includes(q)
+    );
+  }, [placements, globalSearch]);
+
+  const searchResults = useMemo<SearchResultItem[]>(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return [];
+    const results: SearchResultItem[] = [];
+
+    studyMaterials.forEach((m) => {
+      if (
+        m.title.toLowerCase().includes(q) ||
+        m.subject.toLowerCase().includes(q) ||
+        m.resourceType.toLowerCase().includes(q)
+      ) {
+        results.push({
+          id: `sm-${m.id}`,
+          title: m.title,
+          subtitle: `${m.subject} · ${m.resourceType}`,
+          category: 'Study Material',
+          onSelect: () => setActiveDashboardTab('materials'),
+        });
+      }
+    });
+
+    projects.forEach((pr) => {
+      if (
+        pr.title.toLowerCase().includes(q) ||
+        pr.domain.toLowerCase().includes(q) ||
+        pr.college.toLowerCase().includes(q)
+      ) {
+        results.push({
+          id: `pr-${pr.id}`,
+          title: pr.title,
+          subtitle: `${pr.domain} · ${pr.college}`,
+          category: 'Project',
+          onSelect: () => setActiveDashboardTab('projects'),
+        });
+      }
+    });
+
+    events.forEach((ev) => {
+      if (
+        ev.title.toLowerCase().includes(q) ||
+        ev.organizer.toLowerCase().includes(q) ||
+        ev.type.toLowerCase().includes(q)
+      ) {
+        results.push({
+          id: `ev-${ev.id}`,
+          title: ev.title,
+          subtitle: `${ev.type} · ${ev.date}`,
+          category: 'Event',
+          onSelect: () => {
+            setOppTab('events');
+            setActiveDashboardTab('opportunities');
+          },
+        });
+      }
+    });
+
+    placements.forEach((pl) => {
+      if (pl.company.toLowerCase().includes(q) || pl.role.toLowerCase().includes(q)) {
+        results.push({
+          id: `pl-${pl.id}`,
+          title: `${pl.role} at ${pl.company}`,
+          subtitle: `${pl.type} · ${pl.location}`,
+          category: 'Placement',
+          onSelect: () => {
+            setOppTab('placements');
+            setActiveDashboardTab('opportunities');
+          },
+        });
+      }
+    });
+
+    communities.forEach((c) => {
+      if (c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)) {
+        results.push({
+          id: `cg-${c.id}`,
+          title: c.name,
+          subtitle: `${c.category} · ${c.membersCount} members`,
+          category: 'Community',
+          onSelect: () => setActiveDashboardTab('community'),
+        });
+      }
+    });
+
+    STUDENT_NAV.forEach((nav) => {
+      if (nav.label.toLowerCase().includes(q)) {
+        results.push({
+          id: `nav-${nav.id}`,
+          title: nav.label,
+          subtitle: 'Go to section',
+          category: 'Section',
+          onSelect: () => setActiveDashboardTab(nav.id),
+        });
+      }
+    });
+
+    return results;
+  }, [globalSearch, studyMaterials, projects, events, placements, communities, setActiveDashboardTab]);
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateStudentProfile({
+      name: profileDraft.name.trim(),
+      rollNo: profileDraft.rollNo.trim().toUpperCase(),
+      college: profileDraft.college.trim(),
+      branch: profileDraft.branch.trim(),
+      semester: profileDraft.semester.trim(),
+      section: profileDraft.section.trim(),
+      cgpa: profileDraft.cgpa.trim(),
+      bio: profileDraft.bio.trim(),
+    });
+  };
 
   const handleAddSkill = (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,30 +287,6 @@ export const StudentDashboard: React.FC = () => {
     setNewGoalCompany('');
   };
 
-  const handleUploadMaterial = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!matForm.title.trim() || !matForm.subject.trim()) return;
-    addStudyMaterial({
-      title: matForm.title.trim(),
-      subject: matForm.subject.trim(),
-      semester: matForm.semester || 'General',
-      college: displayCollege,
-      author: displayName,
-      authorRole: 'Student',
-      resourceType: matForm.resourceType,
-      approved: false,
-      summary: matForm.summary.trim() || 'Peer-shared study resource.',
-    });
-    setMatForm({
-      title: '',
-      subject: '',
-      semester: studentProfile.semester || 'Semester 1',
-      resourceType: 'PDF Notes',
-      summary: '',
-    });
-    setShowUploadMaterial(false);
-  };
-
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projForm.title.trim()) return;
@@ -193,6 +313,7 @@ export const StudentDashboard: React.FC = () => {
   const academicSummary = [
     studentProfile.branch.trim(),
     studentProfile.semester.trim(),
+    studentProfile.section?.trim() ? `Section ${studentProfile.section.trim()}` : '',
     studentProfile.cgpa.trim() ? `CGPA ${studentProfile.cgpa.trim()}` : '',
   ]
     .filter(Boolean)
@@ -207,9 +328,10 @@ export const StudentDashboard: React.FC = () => {
           ? `Student · ${studentProfile.college.trim()}`
           : 'Student'
       }
-      searchPlaceholder="Search study materials, projects, events, or colleges..."
+      searchPlaceholder="Search study materials, projects, events, or sections..."
       searchValue={globalSearch}
       onSearchChange={setGlobalSearch}
+      searchResults={searchResults}
       navItems={STUDENT_NAV}
     >
       {/* 1. OVERVIEW */}
@@ -445,7 +567,10 @@ export const StudentDashboard: React.FC = () => {
       {/* 2. PROFILE, SKILLS & CAREER GOALS */}
       {activeDashboardTab === 'profile' && (
         <div className="space-y-6">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <form
+            onSubmit={handleSaveProfile}
+            className="rounded-xl border border-slate-200 bg-white p-6"
+          >
             <h1 className="font-display text-xl font-bold text-slate-950">
               Student Profile &amp; Academic Identity
             </h1>
@@ -459,8 +584,8 @@ export const StudentDashboard: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
-                  value={studentProfile.name}
-                  onChange={(e) => updateStudentProfile({ name: e.target.value })}
+                  value={profileDraft.name}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, name: e.target.value }))}
                   placeholder="Enter your full name"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
@@ -469,8 +594,10 @@ export const StudentDashboard: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">USN</label>
                 <input
                   type="text"
-                  value={studentProfile.rollNo}
-                  onChange={(e) => updateStudentProfile({ rollNo: e.target.value.toUpperCase() })}
+                  value={profileDraft.rollNo}
+                  onChange={(e) =>
+                    setProfileDraft((p) => ({ ...p, rollNo: e.target.value.toUpperCase() }))
+                  }
                   placeholder="Enter your USN"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
@@ -479,8 +606,8 @@ export const StudentDashboard: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">College</label>
                 <input
                   type="text"
-                  value={studentProfile.college}
-                  onChange={(e) => updateStudentProfile({ college: e.target.value })}
+                  value={profileDraft.college}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, college: e.target.value }))}
                   placeholder="Enter college or university"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
@@ -491,8 +618,8 @@ export const StudentDashboard: React.FC = () => {
                 </label>
                 <input
                   type="text"
-                  value={studentProfile.branch}
-                  onChange={(e) => updateStudentProfile({ branch: e.target.value })}
+                  value={profileDraft.branch}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, branch: e.target.value }))}
                   placeholder="e.g. B.Tech Computer Science"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
@@ -504,35 +631,56 @@ export const StudentDashboard: React.FC = () => {
                   </label>
                   <input
                     type="text"
-                    value={studentProfile.semester}
-                    onChange={(e) => updateStudentProfile({ semester: e.target.value })}
+                    value={profileDraft.semester}
+                    onChange={(e) => setProfileDraft((p) => ({ ...p, semester: e.target.value }))}
                     placeholder="e.g. Semester 5"
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">CGPA</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Section
+                  </label>
                   <input
                     type="text"
-                    value={studentProfile.cgpa}
-                    onChange={(e) => updateStudentProfile({ cgpa: e.target.value })}
-                    placeholder="e.g. 8.5"
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
+                    value={profileDraft.section}
+                    onChange={(e) => setProfileDraft((p) => ({ ...p, section: e.target.value }))}
+                    placeholder="e.g. A"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">CGPA</label>
+                <input
+                  type="text"
+                  value={profileDraft.cgpa}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, cgpa: e.target.value }))}
+                  placeholder="e.g. 8.5"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
               </div>
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Bio</label>
                 <textarea
                   rows={2}
-                  value={studentProfile.bio}
-                  onChange={(e) => updateStudentProfile({ bio: e.target.value })}
+                  value={profileDraft.bio}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, bio: e.target.value }))}
                   placeholder="Briefly introduce your academic interests and project focus..."
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
-          </div>
+
+            <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+              >
+                Save Profile Details
+              </button>
+            </div>
+          </form>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Skills */}
@@ -673,168 +821,14 @@ export const StudentDashboard: React.FC = () => {
 
       {/* 3. STUDY MATERIALS */}
       {activeDashboardTab === 'materials' && (
-        <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
-              {(['All', 'PDF Notes', 'Lab Manual', 'Question Bank', 'Bookmarked'] as const).map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setMaterialFilter(tab)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      materialFilter === tab
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                )
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowUploadMaterial((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Share Notes
-            </button>
-          </div>
-
-          {showUploadMaterial && (
-            <form
-              onSubmit={handleUploadMaterial}
-              className="rounded-xl border border-blue-200 bg-white p-5 space-y-3"
-            >
-              <h2 className="font-display text-sm font-bold text-slate-950">
-                Share Study Material With Peers
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={matForm.title}
-                  onChange={(e) => setMatForm((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="Resource Title"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <input
-                  type="text"
-                  required
-                  value={matForm.subject}
-                  onChange={(e) => setMatForm((p) => ({ ...p, subject: e.target.value }))}
-                  placeholder="Subject (e.g. Computer Networks)"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <select
-                  value={matForm.resourceType}
-                  onChange={(e) =>
-                    setMatForm((p) => ({
-                      ...p,
-                      resourceType: e.target.value as StudyMaterial['resourceType'],
-                    }))
-                  }
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                >
-                  <option value="PDF Notes">PDF Notes</option>
-                  <option value="Question Bank">Question Bank</option>
-                  <option value="Lab Manual">Lab Manual</option>
-                  <option value="Slide Deck">Slide Deck</option>
-                </select>
-              </div>
-              <textarea
-                rows={2}
-                value={matForm.summary}
-                onChange={(e) => setMatForm((p) => ({ ...p, summary: e.target.value }))}
-                placeholder="Topics covered in this document..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowUploadMaterial(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  Submit Resource
-                </button>
-              </div>
-            </form>
-          )}
-
-          {filteredMaterials.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">No study materials found</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Share notes, lab manuals, or question banks with your peers to start the library.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowUploadMaterial(true)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Share Notes
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredMaterials.map((mat) => (
-                <div
-                  key={mat.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-medium text-slate-500">
-                          {mat.subject} · {mat.semester} · {mat.resourceType}
-                        </p>
-                        <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                          {mat.title}
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleBookmarkMaterial(mat.id)}
-                        aria-label="Bookmark material"
-                        className={`rounded-lg p-1.5 transition-colors ${
-                          mat.bookmarked
-                            ? 'bg-amber-50 text-amber-600'
-                            : 'text-slate-400 hover:bg-slate-100'
-                        }`}
-                      >
-                        <BookMarked className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">{mat.summary}</p>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-                    <span className="text-slate-500 tabular-nums">
-                      By {mat.author} ({mat.college}) · {mat.downloads} downloads
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => downloadMaterial(mat.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <StudyMaterialsSection
+          authorName={displayName}
+          authorRole="Student"
+          collegeName={displayCollege}
+          ownerKey={studentOwnerKey}
+          defaultSemester={studentProfile.semester || 'Semester 1'}
+          searchQuery={globalSearch}
+        />
       )}
 
       {/* 4. COMMUNITY */}
@@ -923,9 +917,11 @@ export const StudentDashboard: React.FC = () => {
             </form>
           )}
 
-          {projects.length === 0 ? (
+          {filteredProjects.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">No project ideas posted yet</p>
+              <p className="text-sm font-semibold text-slate-900">
+                {projects.length === 0 ? 'No project ideas posted yet' : 'No matching projects found'}
+              </p>
               <p className="mt-1 text-xs text-slate-500">
                 Publish a project idea to recruit developers, designers, and researchers across campuses.
               </p>
@@ -940,7 +936,7 @@ export const StudentDashboard: React.FC = () => {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {projects.map((proj) => (
+              {filteredProjects.map((proj) => (
                 <div
                   key={proj.id}
                   className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
@@ -1008,7 +1004,7 @@ export const StudentDashboard: React.FC = () => {
                   oppTab === 'placements' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                Internships &amp; Placements ({placements.length})
+                Internships &amp; Placements ({filteredPlacements.length})
               </button>
             </div>
           </div>
@@ -1061,7 +1057,7 @@ export const StudentDashboard: React.FC = () => {
                 ))}
               </div>
             )
-          ) : placements.length === 0 ? (
+          ) : filteredPlacements.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
               <p className="text-sm font-semibold text-slate-900">
                 No internships or placement drives listed yet
@@ -1072,7 +1068,7 @@ export const StudentDashboard: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-4">
-              {placements.map((pl) => (
+              {filteredPlacements.map((pl) => (
                 <div
                   key={pl.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5"

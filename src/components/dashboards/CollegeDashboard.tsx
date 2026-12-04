@@ -633,7 +633,7 @@ export const CollegeDashboard: React.FC = () => {
                 <option value="Question Bank">Question Bank</option>
                 <option value="PDF Notes">PDF Notes</option>
                 <option value="Lab Manual">Lab Manual</option>
-                <option value="Slide Deck">Slide Deck</option>
+                <option value="Syllabus Copy">Syllabus Copy</option>
               </select>
               <button
                 type="submit"

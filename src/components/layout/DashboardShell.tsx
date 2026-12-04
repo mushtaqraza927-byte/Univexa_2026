@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   ChevronDown,
@@ -19,6 +19,14 @@ export interface NavItem {
   Icon: React.FC<{ className?: string }>;
 }
 
+export interface SearchResultItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  onSelect: () => void;
+}
+
 interface DashboardShellProps {
   roleLabel: string;
   userName: string;
@@ -26,6 +34,7 @@ interface DashboardShellProps {
   searchPlaceholder: string;
   searchValue: string;
   onSearchChange: (val: string) => void;
+  searchResults?: SearchResultItem[];
   navItems: NavItem[];
   children: React.ReactNode;
 }
@@ -37,6 +46,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   searchPlaceholder,
   searchValue,
   onSearchChange,
+  searchResults,
   navItems,
   children,
 }) => {
@@ -47,7 +57,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
     loginAsRole,
     logout,
     notifications,
+    markNotificationRead,
     markAllNotificationsRead,
+    clearNotifications,
     clearWorkspaceData,
     navigateTo,
     platformSettings,
@@ -56,6 +68,39 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const notifBoxRef = useRef<HTMLDivElement | null>(null);
+  const profileBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
+        setSearchFocused(false);
+      }
+      if (notifBoxRef.current && !notifBoxRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+      if (profileBoxRef.current && !profileBoxRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSearchFocused(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -178,21 +223,69 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               <Menu className="h-5 w-5" />
             </button>
 
-            <div className="relative w-full max-w-md">
+            <div ref={searchBoxRef} className="relative w-full max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchValue}
-                onChange={(e) => onSearchChange(e.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  onSearchChange(e.target.value);
+                  setSearchFocused(true);
+                }}
                 placeholder={searchPlaceholder}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
               />
+              {searchValue.trim() && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {searchFocused && searchValue.trim().length > 0 && searchResults && (
+                <div className="absolute left-0 right-0 mt-2 rounded-xl border border-slate-200 bg-white p-2 shadow-lg z-30 max-h-72 overflow-y-auto">
+                  {searchResults.length === 0 ? (
+                    <p className="px-3 py-4 text-center text-xs text-slate-500">
+                      No results found for &ldquo;{searchValue.trim()}&rdquo;.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {searchResults.slice(0, 8).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            item.onSelect();
+                            setSearchFocused(false);
+                          }}
+                          className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-50 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-slate-900">
+                              {item.title}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-500">{item.subtitle}</p>
+                          </div>
+                          <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                            {item.category}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Notifications */}
-            <div className="relative">
+            <div ref={notifBoxRef} className="relative">
               <button
                 type="button"
                 onClick={() => {
@@ -214,15 +307,28 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-lg z-30">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="font-display text-xs font-bold text-slate-950">
-                      Notifications
+                      Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
                     </span>
-                    <button
-                      type="button"
-                      onClick={markAllNotificationsRead}
-                      className="text-[11px] font-medium text-blue-600 hover:underline"
-                    >
-                      Mark all read
-                    </button>
+                    <div className="flex items-center gap-3">
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="text-[11px] font-medium text-blue-600 hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearNotifications}
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-2 divide-y divide-slate-100 max-h-64 overflow-y-auto">
                     {notifications.length === 0 ? (
@@ -231,19 +337,31 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                       </p>
                     ) : (
                       notifications.map((n) => (
-                        <div key={n.id} className="py-2.5">
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => markNotificationRead(n.id)}
+                          className={`w-full text-left py-2.5 px-2 rounded-lg transition-colors ${
+                            n.read ? 'hover:bg-slate-50' : 'bg-blue-50/50 hover:bg-blue-50'
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <p
-                              className={`text-xs font-semibold ${
-                                n.read ? 'text-slate-600' : 'text-slate-950'
-                              }`}
-                            >
-                              {n.title}
-                            </p>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {!n.read && (
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600" />
+                              )}
+                              <p
+                                className={`truncate text-xs font-semibold ${
+                                  n.read ? 'text-slate-600' : 'text-slate-950'
+                                }`}
+                              >
+                                {n.title}
+                              </p>
+                            </div>
                             <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500">{n.detail}</p>
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
@@ -252,7 +370,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </div>
 
             {/* Account & Role Switcher Menu */}
-            <div className="relative">
+            <div ref={profileBoxRef} className="relative">
               <button
                 type="button"
                 onClick={() => {

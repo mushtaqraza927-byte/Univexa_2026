@@ -10,14 +10,15 @@ import {
   Users,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { ClassStudentRecord, EventHackathon, StudyMaterial } from '../../types/univexa';
+import { EventHackathon } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
-import { DashboardShell, NavItem } from '../layout/DashboardShell';
+import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
+import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
 
 const STAFF_NAV: NavItem[] = [
   { id: 'overview', label: 'Staff Home', Icon: Home },
   { id: 'students', label: 'Students Class Wise', Icon: Users },
-  { id: 'upload-material', label: 'Upload Study Material', Icon: FileUp },
+  { id: 'upload-material', label: 'Study Materials', Icon: FileUp },
   { id: 'progress', label: 'Student Progress', Icon: LineChart },
   { id: 'activities', label: 'Events & Hackathons', Icon: Calendar },
   { id: 'career', label: 'CareerPilot', Icon: Bot },
@@ -32,7 +33,6 @@ export const StaffDashboard: React.FC = () => {
     events,
     activeDashboardTab,
     setActiveDashboardTab,
-    addStudyMaterial,
     addEventHackathon,
     addClassStudent,
     updateStudentMentorNote,
@@ -42,6 +42,9 @@ export const StaffDashboard: React.FC = () => {
   const staffDisplayName = staffProfile.name.trim() || 'Faculty Member';
   const staffCollege = staffProfile.college.trim() || collegeProfile.name.trim() || 'Campus Institution';
   const staffDept = staffProfile.department.trim() || 'Academic Department';
+  const staffOwnerKey = `staff:${
+    staffProfile.email.trim().toLowerCase() || staffDisplayName.toLowerCase()
+  }`;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState<string>('All');
@@ -61,15 +64,6 @@ export const StaffDashboard: React.FC = () => {
     attendancePct: 85,
     cgpa: 8.0,
     skills: '',
-  });
-
-  // Upload Study Material Form
-  const [matForm, setMatForm] = useState({
-    title: '',
-    subject: '',
-    semester: 'Semester 1',
-    resourceType: 'PDF Notes' as StudyMaterial['resourceType'],
-    summary: '',
   });
 
   // Upload Events / Hackathons / College-Level Activities Form
@@ -131,28 +125,41 @@ export const StaffDashboard: React.FC = () => {
     setShowAddStudent(false);
   };
 
-  const handleMaterialUpload = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!matForm.title.trim() || !matForm.subject.trim()) return;
-    addStudyMaterial({
-      title: matForm.title.trim(),
-      subject: matForm.subject.trim(),
-      semester: matForm.semester,
-      college: staffCollege,
-      author: staffDisplayName,
-      authorRole: 'Staff',
-      resourceType: matForm.resourceType,
-      approved: true,
-      summary: matForm.summary.trim() || 'Faculty-verified lecture material.',
+  const staffSearchResults = useMemo<SearchResultItem[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const results: SearchResultItem[] = [];
+    classStudents.forEach((st) => {
+      if (
+        st.name.toLowerCase().includes(q) ||
+        st.rollNo.toLowerCase().includes(q) ||
+        st.classSection.toLowerCase().includes(q)
+      ) {
+        results.push({
+          id: `st-${st.id}`,
+          title: st.name,
+          subtitle: `${st.rollNo} · ${st.classSection}`,
+          category: 'Student',
+          onSelect: () => {
+            setSelectedStudentId(st.id);
+            setActiveDashboardTab('students');
+          },
+        });
+      }
     });
-    setMatForm({
-      title: '',
-      subject: '',
-      semester: 'Semester 1',
-      resourceType: 'PDF Notes',
-      summary: '',
+    studyMaterials.forEach((m) => {
+      if (m.title.toLowerCase().includes(q) || m.subject.toLowerCase().includes(q)) {
+        results.push({
+          id: `sm-${m.id}`,
+          title: m.title,
+          subtitle: `${m.subject} · ${m.resourceType}`,
+          category: 'Material',
+          onSelect: () => setActiveDashboardTab('upload-material'),
+        });
+      }
     });
-  };
+    return results;
+  }, [searchQuery, classStudents, studyMaterials, setActiveDashboardTab]);
 
   const handlePublishActivity = (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,9 +197,10 @@ export const StaffDashboard: React.FC = () => {
       roleLabel="Staff"
       userName={staffDisplayName}
       userSubtitle={`Faculty · ${staffDept}`}
-      searchPlaceholder="Search students by roll no, name, or skill..."
+      searchPlaceholder="Search students, roll no, or study materials..."
       searchValue={searchQuery}
       onSearchChange={setSearchQuery}
+      searchResults={staffSearchResults}
       navItems={STAFF_NAV}
     >
       {/* 1. OVERVIEW */}
@@ -505,125 +513,16 @@ export const StaffDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 3. UPLOAD STUDY MATERIAL */}
+      {/* 3. STUDY MATERIALS */}
       {activeDashboardTab === 'upload-material' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={handleMaterialUpload}
-            className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 space-y-4"
-          >
-            <h1 className="font-display text-lg font-bold text-slate-950">Upload Study Material</h1>
-            <p className="text-xs text-slate-500">
-              Faculty uploads are published immediately as verified study resources for students.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Title</label>
-              <input
-                type="text"
-                required
-                value={matForm.title}
-                onChange={(e) => setMatForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder="e.g. Unit 3: Virtual Memory & Page Replacement"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Subject</label>
-                <input
-                  type="text"
-                  required
-                  value={matForm.subject}
-                  onChange={(e) => setMatForm((p) => ({ ...p, subject: e.target.value }))}
-                  placeholder="e.g. Operating Systems"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Semester</label>
-                <select
-                  value={matForm.semester}
-                  onChange={(e) => setMatForm((p) => ({ ...p, semester: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                >
-                  <option value="Semester 1">Semester 1</option>
-                  <option value="Semester 2">Semester 2</option>
-                  <option value="Semester 3">Semester 3</option>
-                  <option value="Semester 4">Semester 4</option>
-                  <option value="Semester 5">Semester 5</option>
-                  <option value="Semester 6">Semester 6</option>
-                  <option value="Semester 7">Semester 7</option>
-                  <option value="Semester 8">Semester 8</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Resource Format
-              </label>
-              <select
-                value={matForm.resourceType}
-                onChange={(e) =>
-                  setMatForm((p) => ({
-                    ...p,
-                    resourceType: e.target.value as StudyMaterial['resourceType'],
-                  }))
-                }
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-              >
-                <option value="PDF Notes">PDF Notes</option>
-                <option value="Lab Manual">Lab Manual</option>
-                <option value="Question Bank">Question Bank</option>
-                <option value="Slide Deck">Slide Deck</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Syllabus Summary
-              </label>
-              <textarea
-                rows={3}
-                value={matForm.summary}
-                onChange={(e) => setMatForm((p) => ({ ...p, summary: e.target.value }))}
-                placeholder="Topics covered, lab instructions, or exam weightage..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              Publish Verified Material
-            </button>
-          </form>
-
-          <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6">
-            <h2 className="font-display text-base font-bold text-slate-950 border-b border-slate-100 pb-3">
-              Published Department Materials ({studyMaterials.length})
-            </h2>
-            <div className="mt-3 divide-y divide-slate-100">
-              {studyMaterials.length === 0 ? (
-                <p className="py-8 text-center text-xs text-slate-500">
-                  No department study materials uploaded yet.
-                </p>
-              ) : (
-                studyMaterials.map((m) => (
-                  <div key={m.id} className="py-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-900">{m.title}</h3>
-                      <span className="text-xs font-mono text-slate-500 tabular-nums">
-                        {m.downloads} downloads
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {m.subject} · {m.semester} · {m.resourceType} · By {m.author}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+        <StudyMaterialsSection
+          authorName={staffDisplayName}
+          authorRole="Staff"
+          collegeName={staffCollege}
+          ownerKey={staffOwnerKey}
+          searchQuery={searchQuery}
+          initialShowUpload
+        />
       )}
 
       {/* 4. ACCESS TO STUDENT PROGRESS */}

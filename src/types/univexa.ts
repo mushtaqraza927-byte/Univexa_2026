@@ -28,6 +28,7 @@ export interface StudentProfile {
   college: string;
   branch: string;
   semester: string;
+  section: string;
   rollNo: string;
   cgpa: string;
   bio: string;
@@ -43,17 +44,23 @@ export interface StudyMaterial {
   college: string;
   author: string;
   authorRole: 'Student' | 'Staff' | 'College';
-  resourceType: 'PDF Notes' | 'Question Bank' | 'Lab Manual' | 'Slide Deck';
+  ownerKey?: string;
+  resourceType: 'PDF Notes' | 'Question Bank' | 'Lab Manual' | 'Syllabus Copy';
   uploadedAt: string;
   downloads: number;
   approved: boolean;
   summary: string;
   bookmarked?: boolean;
+  fileName?: string;
+  fileSize?: number;
+  fileMimeType?: string;
+  fileDataUrl?: string;
 }
 
 export interface CommunityComment {
   id: string;
   author: string;
+  authorEmail?: string;
   college: string;
   text: string;
   createdAt: string;
@@ -62,12 +69,16 @@ export interface CommunityComment {
 export interface CommunityPost {
   id: string;
   author: string;
+  authorEmail: string;
   college: string;
-  category: 'Colleges' | 'Projects' | 'Discussions';
+  category: 'General Discussion' | 'Colleges' | 'Projects' | 'Discussions';
+  communityId?: string;
+  communityName?: string;
   content: string;
   tags: string[];
   createdAt: string;
   likes: number;
+  shares?: number;
   likedByMe?: boolean;
   comments: CommunityComment[];
 }
@@ -79,6 +90,9 @@ export interface CommunityGroup {
   category: string;
   description: string;
   joined: boolean;
+  ownerKey?: string;
+  ownerEmail?: string;
+  ownerName?: string;
 }
 
 export interface ProjectListing {
