@@ -65,12 +65,20 @@ export const getStudentIdentityKey = (profile: {
 const upsertRegisteredStudent = (
   list: RegisteredStudentRecord[],
   profile: StudentProfile,
-  previousKey?: string
+  previousKey?: string,
+  preserveMissingFields = true
 ): RegisteredStudentRecord[] => {
   const cleanEmail = profile.email.trim();
   const cleanName = profile.name.trim();
   const cleanRoll = profile.rollNo.trim();
-  if (!cleanEmail && !cleanName && !cleanRoll && profile.skills.length === 0) {
+  if (
+    !cleanEmail &&
+    !cleanName &&
+    !cleanRoll &&
+    !profile.college.trim() &&
+    !profile.section.trim() &&
+    profile.skills.length === 0
+  ) {
     return list;
   }
   const studentKey = getStudentIdentityKey(profile);
@@ -79,27 +87,35 @@ const upsertRegisteredStudent = (
       item.studentKey === studentKey ||
       (previousKey && item.studentKey === previousKey) ||
       (cleanEmail && item.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
-      (!item.email.trim() && cleanRoll && item.rollNo.trim().toLowerCase() === cleanRoll.toLowerCase())
+      (cleanRoll &&
+        item.rollNo.trim().toLowerCase() === cleanRoll.toLowerCase() &&
+        (!item.email.trim() || !cleanEmail))
   );
 
+  const existing = matchIndex >= 0 ? list[matchIndex] : null;
+  const pickField = (incoming: string, fallback: string) => {
+    const trimmed = incoming.trim();
+    if (trimmed) return trimmed;
+    return preserveMissingFields ? fallback : '';
+  };
+
   const nextRecord: RegisteredStudentRecord = {
-    id: matchIndex >= 0 ? list[matchIndex].id : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: existing ? existing.id : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     studentKey,
-    name: cleanName || (matchIndex >= 0 ? list[matchIndex].name : 'Student'),
-    email: cleanEmail || (matchIndex >= 0 ? list[matchIndex].email : ''),
-    rollNo: cleanRoll || (matchIndex >= 0 ? list[matchIndex].rollNo : ''),
-    college: profile.college.trim() || (matchIndex >= 0 ? list[matchIndex].college : ''),
-    branch: profile.branch.trim() || (matchIndex >= 0 ? list[matchIndex].branch : ''),
-    semester: profile.semester.trim() || (matchIndex >= 0 ? list[matchIndex].semester : ''),
-    section: profile.section.trim() || (matchIndex >= 0 ? list[matchIndex].section : ''),
-    cgpa: profile.cgpa.trim() || (matchIndex >= 0 ? list[matchIndex].cgpa : ''),
-    bio: profile.bio.trim() || (matchIndex >= 0 ? list[matchIndex].bio : ''),
+    name: cleanName || (existing ? existing.name : 'Student'),
+    email: pickField(profile.email, existing ? existing.email : ''),
+    rollNo: pickField(profile.rollNo, existing ? existing.rollNo : ''),
+    college: pickField(profile.college, existing ? existing.college : ''),
+    branch: pickField(profile.branch, existing ? existing.branch : ''),
+    semester: pickField(profile.semester, existing ? existing.semester : ''),
+    section: pickField(profile.section, existing ? existing.section : ''),
+    cgpa: pickField(profile.cgpa, existing ? existing.cgpa : ''),
+    bio: pickField(profile.bio, existing ? existing.bio : ''),
     skills: Array.isArray(profile.skills) ? profile.skills : [],
-    eventsJoinedCount: matchIndex >= 0 ? (list[matchIndex].eventsJoinedCount ?? 0) : 0,
-    registeredAt:
-      matchIndex >= 0
-        ? list[matchIndex].registeredAt
-        : new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    eventsJoinedCount: existing ? (existing.eventsJoinedCount ?? 0) : 0,
+    registeredAt: existing
+      ? existing.registeredAt
+      : new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
   };
 
   if (matchIndex >= 0) {
@@ -561,7 +577,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const existingStudent = syncedStudents.find(
           (stu) =>
             (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
-            (!cleanEmail && cleanUsn && stu.rollNo.trim().toLowerCase() === cleanUsn.toLowerCase())
+            (cleanUsn &&
+              stu.rollNo.trim().toLowerCase() === cleanUsn.toLowerCase() &&
+              (!cleanEmail || !stu.email.trim()))
         );
 
         const isDifferentEmail =
@@ -626,16 +644,41 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
         next.events = updatedEvents;
         next.registeredStudents = syncStudentEventCounts(
-          upsertRegisteredStudent(syncedStudents, next.studentProfile),
+          upsertRegisteredStudent(syncedStudents, next.studentProfile, existingStudent?.studentKey),
           updatedEvents
         );
       } else if (role === 'staff') {
-        next.staffProfile = {
-          ...prev.staffProfile,
-          name: cleanName || prev.staffProfile.name,
-          email: cleanEmail || prev.staffProfile.email,
-          college: cleanCollege || prev.staffProfile.college,
-        };
+        const isDifferentStaff =
+          Boolean(cleanEmail) &&
+          Boolean(prev.staffProfile.email.trim()) &&
+          cleanEmail.toLowerCase() !== prev.staffProfile.email.trim().toLowerCase();
+        const authorizedMatch = cleanEmail
+          ? prev.authorizedStaff.find(
+              (s) =>
+                s.email.trim().toLowerCase() === cleanEmail.toLowerCase() &&
+                s.status === 'Active'
+            )
+          : undefined;
+        const resolvedCollege =
+          cleanCollege ||
+          (authorizedMatch ? prev.collegeProfile.name.trim() : '') ||
+          (isDifferentStaff ? '' : prev.staffProfile.college) ||
+          (!cleanEmail ? prev.collegeProfile.name.trim() : '');
+
+        next.staffProfile = isDifferentStaff
+          ? {
+              name: cleanName || authorizedMatch?.name || '',
+              email: cleanEmail,
+              department: authorizedMatch?.department || '',
+              college: resolvedCollege,
+            }
+          : {
+              ...prev.staffProfile,
+              name: cleanName || prev.staffProfile.name || authorizedMatch?.name || '',
+              email: cleanEmail || prev.staffProfile.email,
+              department: prev.staffProfile.department || authorizedMatch?.department || '',
+              college: resolvedCollege,
+            };
       } else if (role === 'college') {
         next.collegeProfile = {
           ...prev.collegeProfile,
@@ -698,7 +741,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const nextRegistered = upsertRegisteredStudent(
         prev.registeredStudents,
         nextProfile,
-        prevKey
+        prevKey,
+        false
       );
 
       const nextProjects =

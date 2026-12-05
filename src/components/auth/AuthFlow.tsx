@@ -35,7 +35,7 @@ const ROLE_META: Record<
     label: 'Student',
     loginTitle: 'Student Login',
     registerTitle: 'Create Student Account',
-    idLabel: 'Email or College ID',
+    idLabel: 'Email',
     idPlaceholder: 'student@college.edu.in',
     heroHeadline: 'Your Growth, Our Priority',
     heroSub: 'Learn across campuses, collaborate on real projects, and plan your placement journey.',
@@ -255,41 +255,43 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               </div>
             )}
 
-            {mode === 'register' && (
-              <>
+            {(mode === 'register' ||
+              selectedAuthRole === 'staff' ||
+              selectedAuthRole === 'student') &&
+              selectedAuthRole !== 'admin' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Full Name
+                    College / Institution Name
                   </label>
                   <div className="relative">
-                    <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Enter your full name"
+                      value={collegeName}
+                      onChange={(e) => setCollegeName(e.target.value)}
+                      placeholder="Enter college or institution name"
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
-                {selectedAuthRole !== 'admin' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      College / Institution Name
-                    </label>
-                    <div className="relative">
-                      <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={collegeName}
-                        onChange={(e) => setCollegeName(e.target.value)}
-                        placeholder="Enter college or institution name"
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
+              )}
+
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Full Name
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
             )}
 
             <div>
