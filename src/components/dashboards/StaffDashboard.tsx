@@ -4,29 +4,29 @@ import {
   Bot,
   Building2,
   Calendar,
+  ExternalLink,
   FileUp,
   GraduationCap,
   Home,
   LineChart,
   Mail,
+  Megaphone,
+  Pencil,
   Search,
   Sparkles,
+  Trophy,
   Users,
 } from 'lucide-react';
-import { useAppState } from '../../context/AppStateContext';
+import {
+  normalizeCollegeName,
+  normalizeSafeExternalUrl,
+  useAppState,
+} from '../../context/AppStateContext';
 import { EventHackathon, RegisteredStudentRecord } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
+import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
-
-const normalizeCollegeName = (value: string): string =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/['’.]/g, '')
-    .replace(/[,_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 const getSectionKey = (rawSection: string): string => {
   const cleaned = rawSection
@@ -47,12 +47,40 @@ const getSectionLabel = (rawSection: string): string => {
   return `Section ${display}`;
 };
 
+const formatIsoToDisplayDate = (rawDate: string): string => {
+  const trimmed = rawDate.trim();
+  if (!trimmed) return 'TBD';
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const parsed = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    return parsed.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+  return trimmed;
+};
+
+const parseDisplayDateToIso = (displayDate: string): string => {
+  const trimmed = displayDate.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'TBD') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const STAFF_NAV: NavItem[] = [
   { id: 'overview', label: 'Staff Home', Icon: Home },
   { id: 'students', label: 'Students Class Wise', Icon: Users },
   { id: 'upload-material', label: 'Study Materials', Icon: FileUp },
   { id: 'progress', label: 'Student Progress', Icon: LineChart },
   { id: 'activities', label: 'Events & Hackathons', Icon: Calendar },
+  { id: 'announcements', label: 'Announcements', Icon: Megaphone },
   { id: 'career', label: 'CareerPilot', Icon: Bot },
 ];
 
@@ -62,12 +90,13 @@ export const StaffDashboard: React.FC = () => {
     registeredStudents,
     classStudents,
     studyMaterials,
+    announcements,
     events,
     activeDashboardTab,
     setActiveDashboardTab,
     updateStaffProfile,
     addEventHackathon,
-    updateStudentMentorNote,
+    updateEventHackathon,
     notify,
   } = useAppState();
 
@@ -95,12 +124,7 @@ export const StaffDashboard: React.FC = () => {
     });
   }, [staffProfile.name, staffProfile.email, staffProfile.department]);
 
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
-    classStudents[0]?.id ?? null
-  );
-  const selectedStudent =
-    classStudents.find((s) => s.id === selectedStudentId) ?? classStudents[0] ?? null;
-  const [noteDraft, setNoteDraft] = useState(selectedStudent?.mentorNote ?? '');
+  const [selectedProgressStudentId, setSelectedProgressStudentId] = useState<string | null>(null);
 
   // Upload Events / Hackathons / College-Level Activities Form
   const [actForm, setActForm] = useState({
@@ -109,7 +133,22 @@ export const StaffDashboard: React.FC = () => {
     date: '',
     mode: '',
     capacity: 100,
+    registrations: 0,
     prizeOrOutcome: '',
+    formLink: '',
+    imageUrl: '',
+    imageName: '',
+    description: '',
+  });
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editEventForm, setEditEventForm] = useState({
+    title: '',
+    type: 'Hackathon' as EventHackathon['type'],
+    date: '',
+    mode: '',
+    capacity: 100,
+    registrations: 0,
+    formLink: '',
     description: '',
   });
 
@@ -120,6 +159,14 @@ export const StaffDashboard: React.FC = () => {
       (stu) => normalizeCollegeName(stu.college) === staffCollegeNormalized
     );
   }, [registeredStudents, staffCollegeNormalized]);
+
+  const collegeMatchedAnnouncements = useMemo(() => {
+    if (!staffCollegeNormalized) return [];
+    return announcements.filter((an) => {
+      const annCollege = (an.college || an.author.replace(/\s+Office$/i, '')).trim();
+      return normalizeCollegeName(annCollege) === staffCollegeNormalized;
+    });
+  }, [announcements, staffCollegeNormalized]);
 
   const sectionOptions = useMemo(() => {
     const map = new Map<string, { key: string; label: string; count: number }>();
@@ -186,17 +233,58 @@ export const StaffDashboard: React.FC = () => {
     });
   }, [filteredCollegeStudents]);
 
+  const rankedCollegeStudents = useMemo(() => {
+    const withCounts = collegeMatchedStudents.map((stu) => {
+      const joinedEvents = events.filter((ev) =>
+        Array.isArray(ev.registeredByKeys) ? ev.registeredByKeys.includes(stu.studentKey) : false
+      );
+      const eventsAttended = events.length > 0 ? joinedEvents.length : stu.eventsJoinedCount ?? 0;
+      const parsedCgpa = Number.parseFloat(stu.cgpa);
+      return {
+        student: stu,
+        joinedEvents,
+        eventsAttended,
+        parsedCgpa: Number.isFinite(parsedCgpa) ? parsedCgpa : -1,
+      };
+    });
+
+    withCounts.sort((a, b) => {
+      if (b.eventsAttended !== a.eventsAttended) {
+        return b.eventsAttended - a.eventsAttended;
+      }
+      if (b.parsedCgpa !== a.parsedCgpa) {
+        return b.parsedCgpa - a.parsedCgpa;
+      }
+      return (a.student.name || '').localeCompare(b.student.name || '');
+    });
+
+    return withCounts.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+    }));
+  }, [collegeMatchedStudents, events]);
+
   const progressStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return classStudents.filter((s) => {
-      const matchSearch =
-        !q ||
-        s.name.toLowerCase().includes(q) ||
-        s.rollNo.toLowerCase().includes(q) ||
-        s.skills.some((sk) => sk.toLowerCase().includes(q));
-      return matchSearch;
+    if (!q) return rankedCollegeStudents;
+    return rankedCollegeStudents.filter(({ student }) => {
+      return (
+        student.name.toLowerCase().includes(q) ||
+        student.rollNo.toLowerCase().includes(q) ||
+        student.email.toLowerCase().includes(q) ||
+        getSectionLabel(student.section).toLowerCase().includes(q) ||
+        student.skills.some((sk) => sk.name.toLowerCase().includes(q))
+      );
     });
-  }, [classStudents, searchQuery]);
+  }, [rankedCollegeStudents, searchQuery]);
+
+  const selectedProgressStudent = useMemo(
+    () =>
+      progressStudents.find((item) => item.student.id === selectedProgressStudentId) ??
+      progressStudents[0] ??
+      null,
+    [progressStudents, selectedProgressStudentId]
+  );
 
   const handleSaveStaffSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,20 +331,55 @@ export const StaffDashboard: React.FC = () => {
         });
       }
     });
+    if (staffCollegeNormalized) {
+      announcements.forEach((an) => {
+        const annCollege = (an.college || an.author.replace(/\s+Office$/i, '')).trim();
+        if (
+          normalizeCollegeName(annCollege) === staffCollegeNormalized &&
+          (an.title.toLowerCase().includes(q) ||
+            an.summary.toLowerCase().includes(q) ||
+            an.category.toLowerCase().includes(q))
+        ) {
+          results.push({
+            id: `an-${an.id}`,
+            title: an.title,
+            subtitle: `${an.category} · ${an.date}`,
+            category: 'Announcement',
+            onSelect: () => setActiveDashboardTab('announcements'),
+          });
+        }
+      });
+    }
     return results;
-  }, [searchQuery, collegeMatchedStudents, studyMaterials, setActiveDashboardTab]);
+  }, [
+    searchQuery,
+    collegeMatchedStudents,
+    studyMaterials,
+    announcements,
+    staffCollegeNormalized,
+    setActiveDashboardTab,
+  ]);
 
   const handlePublishActivity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actForm.title.trim()) return;
+    const rawFormLink = actForm.formLink.trim();
+    const safeFormLink = rawFormLink ? normalizeSafeExternalUrl(rawFormLink) : '';
+    if (rawFormLink && !safeFormLink) {
+      notify('Please enter a valid registration form URL (e.g. https://forms.gle/...).');
+      return;
+    }
     addEventHackathon({
       title: actForm.title.trim(),
       organizer: `${staffDisplayName} · ${staffDept}`,
       type: actForm.type,
-      date: actForm.date.trim() || 'TBD',
+      date: formatIsoToDisplayDate(actForm.date),
       mode: actForm.mode.trim() || 'Campus / Hybrid',
-      capacity: Number(actForm.capacity) || 100,
+      capacity: Math.max(1, Number(actForm.capacity) || 100),
+      registrations: Math.max(0, Math.floor(Number(actForm.registrations) || 0)),
       prizeOrOutcome: actForm.prizeOrOutcome.trim() || 'Participation Certificate',
+      formLink: safeFormLink || undefined,
+      imageUrl: actForm.imageUrl || undefined,
       description: actForm.description.trim() || 'Department & college-level academic activity.',
     });
     setActForm({
@@ -265,9 +388,49 @@ export const StaffDashboard: React.FC = () => {
       date: '',
       mode: '',
       capacity: 100,
+      registrations: 0,
       prizeOrOutcome: '',
+      formLink: '',
+      imageUrl: '',
+      imageName: '',
       description: '',
     });
+  };
+
+  const startEditingEvent = (ev: EventHackathon) => {
+    setEditingEventId(ev.id);
+    setEditEventForm({
+      title: ev.title,
+      type: ev.type,
+      date: parseDisplayDateToIso(ev.date),
+      mode: ev.mode,
+      capacity: ev.capacity,
+      registrations: ev.registrations,
+      formLink: ev.formLink || '',
+      description: ev.description,
+    });
+  };
+
+  const handleSaveEventEdit = (e: React.FormEvent, eventId: string) => {
+    e.preventDefault();
+    if (!editEventForm.title.trim()) return;
+    const rawFormLink = editEventForm.formLink.trim();
+    const safeFormLink = rawFormLink ? normalizeSafeExternalUrl(rawFormLink) : '';
+    if (rawFormLink && !safeFormLink) {
+      notify('Please enter a valid registration form URL (e.g. https://forms.gle/...).');
+      return;
+    }
+    updateEventHackathon(eventId, {
+      title: editEventForm.title.trim(),
+      type: editEventForm.type,
+      date: formatIsoToDisplayDate(editEventForm.date),
+      mode: editEventForm.mode.trim() || 'Campus / Hybrid',
+      capacity: Math.max(1, Number(editEventForm.capacity) || 100),
+      registrations: Math.max(0, Math.floor(Number(editEventForm.registrations) || 0)),
+      formLink: safeFormLink,
+      description: editEventForm.description.trim() || 'Department & college-level academic activity.',
+    });
+    setEditingEventId(null);
   };
 
   const avgAttendance =
@@ -431,6 +594,42 @@ export const StaffDashboard: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="font-display text-base font-bold text-slate-950">
+                College Announcements ({collegeMatchedAnnouncements.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab('announcements')}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            {!staffCollegeNormalized ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                Sign in with your Staff College Name to view announcements from your college.
+              </p>
+            ) : collegeMatchedAnnouncements.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No announcements published by {staffCollege} yet.
+              </p>
+            ) : (
+              <div className="mt-3 divide-y divide-slate-100">
+                {collegeMatchedAnnouncements.slice(0, 3).map((an) => (
+                  <div key={an.id} className="py-3">
+                    <p className="text-[11px] font-semibold text-blue-700">
+                      {an.category} · {an.date} · {an.author}
+                    </p>
+                    <h3 className="mt-0.5 text-sm font-semibold text-slate-900">{an.title}</h3>
+                    <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">{an.summary}</p>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -687,50 +886,94 @@ export const StaffDashboard: React.FC = () => {
         />
       )}
 
-      {/* 4. ACCESS TO STUDENT PROGRESS */}
+      {/* 4. ACCESS TO STUDENT PROGRESS (RANKED BY EVENTS ATTENDED, SAME COLLEGE) */}
       {activeDashboardTab === 'progress' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5">
-            <h1 className="font-display text-lg font-bold text-slate-950 border-b border-slate-100 pb-3">
-              Student Progress Tracker
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h1 className="font-display text-lg font-bold text-slate-950">
+                  Student Progress Tracker
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Ranked by number of events attended
+                  {staffCollege ? ` · ${staffCollege}` : ''}
+                </p>
+              </div>
+              {staffCollegeNormalized && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums">
+                  <Trophy className="h-3.5 w-3.5 text-amber-600" />
+                  {rankedCollegeStudents.length}{' '}
+                  {rankedCollegeStudents.length === 1 ? 'Student' : 'Students'}
+                </span>
+              )}
+            </div>
             <div className="mt-3 divide-y divide-slate-100">
-              {progressStudents.length === 0 ? (
+              {!staffCollegeNormalized ? (
                 <p className="py-8 text-center text-xs text-slate-500">
-                  No students tracked in progress tracker yet.
+                  Sign in or register as Staff with your College Name to rank students from your
+                  college.
+                </p>
+              ) : rankedCollegeStudents.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No students matched with {staffCollege} yet.
+                </p>
+              ) : progressStudents.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No students from {staffCollege} match your search filter.
                 </p>
               ) : (
-                progressStudents.map((st) => {
-                  const active = selectedStudent?.id === st.id;
+                progressStudents.map((item) => {
+                  const st = item.student;
+                  const active = selectedProgressStudent?.student.id === st.id;
+                  const rankBadgeClass =
+                    item.rank === 1
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : item.rank === 2
+                      ? 'bg-slate-100 text-slate-800 border-slate-300'
+                      : item.rank === 3
+                      ? 'bg-orange-50 text-orange-800 border-orange-200'
+                      : 'bg-slate-50 text-slate-600 border-slate-200';
                   return (
                     <button
                       key={st.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedStudentId(st.id);
-                        setNoteDraft(st.mentorNote);
-                      }}
+                      onClick={() => setSelectedProgressStudentId(st.id)}
                       className={`flex w-full items-center justify-between gap-4 py-3.5 px-3 rounded-lg text-left transition-colors ${
                         active ? 'bg-blue-50/70' : 'hover:bg-slate-50'
                       }`}
                     >
-                      <div>
-                        <p className="text-sm font-semibold text-slate-950">
-                          {st.name}{' '}
-                          <span className="font-mono text-xs font-normal text-slate-500">
-                            ({st.rollNo})
-                          </span>
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {st.classSection} · Attendance {st.attendancePct}% · Assignments{' '}
-                          {st.assignmentsDone}/{st.assignmentsTotal}
-                        </p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border font-display text-xs font-bold tabular-nums ${rankBadgeClass}`}
+                        >
+                          #{item.rank}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-950 truncate">
+                            {st.name || 'Student'}{' '}
+                            {st.rollNo && (
+                              <span className="font-mono text-xs font-normal text-slate-500">
+                                ({st.rollNo})
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {[getSectionLabel(st.section), st.branch, st.semester]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right tabular-nums">
-                        <p className="text-xs font-semibold text-violet-700">
-                          {st.careerReadinessPct}% Ready
+                      <div className="shrink-0 text-right tabular-nums">
+                        <p className="text-xs font-semibold text-emerald-700">
+                          {item.eventsAttended}{' '}
+                          {item.eventsAttended === 1 ? 'Event' : 'Events'} Attended
                         </p>
-                        <p className="text-[11px] text-slate-500">CGPA {st.cgpa.toFixed(2)}</p>
+                        <p className="text-[11px] text-slate-500">
+                          CGPA {st.cgpa || '—'} · {st.skills.length}{' '}
+                          {st.skills.length === 1 ? 'Skill' : 'Skills'}
+                        </p>
                       </div>
                     </button>
                   );
@@ -740,55 +983,108 @@ export const StaffDashboard: React.FC = () => {
           </div>
 
           <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6">
-            {selectedStudent ? (
+            {selectedProgressStudent ? (
               <div className="space-y-4">
-                <div>
-                  <p className="font-mono text-xs text-slate-500">
-                    {selectedStudent.rollNo} · {selectedStudent.classSection}
-                  </p>
-                  <h2 className="font-display text-lg font-bold text-slate-950">
-                    {selectedStudent.name}
-                  </h2>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs text-slate-500 truncate">
+                      {selectedProgressStudent.student.rollNo || 'No USN'} ·{' '}
+                      {getSectionLabel(selectedProgressStudent.student.section)}
+                    </p>
+                    <h2 className="font-display text-lg font-bold text-slate-950 truncate">
+                      {selectedProgressStudent.student.name || 'Student'}
+                    </h2>
+                    <p className="text-xs text-slate-500 truncate">
+                      {selectedProgressStudent.student.college}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-display text-xs font-bold text-amber-800 tabular-nums">
+                    Rank #{selectedProgressStudent.rank}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 tabular-nums">
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Attendance</p>
-                    <p className="font-display text-lg font-bold text-slate-950">
-                      {selectedStudent.attendancePct}%
+                    <p className="text-xs text-slate-500">Events Attended</p>
+                    <p className="font-display text-lg font-bold text-emerald-700">
+                      {selectedProgressStudent.eventsAttended}
                     </p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Career Readiness</p>
-                    <p className="font-display text-lg font-bold text-violet-700">
-                      {selectedStudent.careerReadinessPct}%
+                    <p className="text-xs text-slate-500">CGPA</p>
+                    <p className="font-display text-lg font-bold text-slate-950">
+                      {selectedProgressStudent.student.cgpa || '—'}
                     </p>
                   </div>
                 </div>
 
-                <div>
-                  <p className="text-xs font-semibold text-slate-700">Verified Skills</p>
-                  <p className="mt-1 text-xs text-slate-600">{selectedStudent.skills.join(' · ')}</p>
+                <div className="space-y-1.5 text-xs text-slate-600">
+                  <p>
+                    <span className="font-semibold text-slate-700">Academic Info: </span>
+                    {[
+                      selectedProgressStudent.student.branch,
+                      selectedProgressStudent.student.semester,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Not specified'}
+                  </p>
+                  <p className="truncate">
+                    <span className="font-semibold text-slate-700">Email: </span>
+                    {selectedProgressStudent.student.email || 'Not provided'}
+                  </p>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Faculty Mentor Remarks
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={noteDraft}
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => updateStudentMentorNote(selectedStudent.id, noteDraft)}
-                    className="mt-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                  >
-                    Save Mentor Note
-                  </button>
+                  <p className="text-xs font-semibold text-slate-700">
+                    Events Attended ({selectedProgressStudent.joinedEvents.length})
+                  </p>
+                  {selectedProgressStudent.joinedEvents.length === 0 ? (
+                    <p className="mt-1 text-xs text-slate-500">
+                      No event registrations recorded yet.
+                    </p>
+                  ) : (
+                    <ul className="mt-1.5 space-y-1">
+                      {selectedProgressStudent.joinedEvents.map((ev) => (
+                        <li
+                          key={ev.id}
+                          className="flex items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs"
+                        >
+                          <span className="font-medium text-slate-800 truncate">{ev.title}</span>
+                          <span className="shrink-0 text-[11px] text-slate-500">{ev.date}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
+
+                <div>
+                  <p className="text-xs font-semibold text-slate-700">
+                    Skills Portfolio ({selectedProgressStudent.student.skills.length})
+                  </p>
+                  {selectedProgressStudent.student.skills.length === 0 ? (
+                    <p className="mt-1 text-xs text-slate-500">No skills added yet.</p>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {selectedProgressStudent.student.skills.map((sk) => (
+                        <span
+                          key={sk.name}
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                        >
+                          {sk.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {selectedProgressStudent.student.bio && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-700">Bio</p>
+                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                      {selectedProgressStudent.student.bio}
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               <p className="text-xs text-slate-500">Select a student to inspect progress.</p>
@@ -839,25 +1135,24 @@ export const StaffDashboard: React.FC = () => {
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
                 <input
-                  type="text"
+                  type="date"
                   value={actForm.date}
                   onChange={(e) => setActForm((p) => ({ ...p, date: e.target.value }))}
-                  placeholder="e.g. Nov 15, 2026"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
               </div>
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Mode</label>
+              <input
+                type="text"
+                value={actForm.mode}
+                onChange={(e) => setActForm((p) => ({ ...p, mode: e.target.value }))}
+                placeholder="e.g. Seminar Hall · Hybrid"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Mode</label>
-                <input
-                  type="text"
-                  value={actForm.mode}
-                  onChange={(e) => setActForm((p) => ({ ...p, mode: e.target.value }))}
-                  placeholder="e.g. Seminar Hall · Hybrid"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Max Seats</label>
                 <input
@@ -868,6 +1163,84 @@ export const StaffDashboard: React.FC = () => {
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Registered So Far
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={actForm.registrations}
+                  onChange={(e) =>
+                    setActForm((p) => ({ ...p, registrations: Number(e.target.value) }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Registration Form Link (Optional)
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                value={actForm.formLink}
+                onChange={(e) => setActForm((p) => ({ ...p, formLink: e.target.value }))}
+                placeholder="https://forms.gle/... or Google Form URL"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Event Flyer / Banner Image (Optional)
+              </label>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
+                  <span>Choose Image</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 3 * 1024 * 1024) {
+                        notify('Image size should be under 3MB.');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = (ev) => {
+                        setActForm((p) => ({
+                          ...p,
+                          imageUrl: ev.target?.result as string,
+                          imageName: file.name,
+                        }));
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+                {actForm.imageName ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs text-slate-600 truncate">{actForm.imageName}</span>
+                    <button
+                      type="button"
+                      onClick={() => setActForm((p) => ({ ...p, imageUrl: '', imageName: '' }))}
+                      className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs text-slate-400">No image chosen</span>
+                )}
+              </div>
+              {actForm.imageUrl && (
+                <div className="mt-2.5 relative w-full h-32 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                  <img src={actForm.imageUrl} alt="Event flyer preview" className="w-full h-full object-cover" />
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
@@ -897,27 +1270,227 @@ export const StaffDashboard: React.FC = () => {
                   No department events or activities scheduled yet.
                 </p>
               ) : (
-                events.map((ev) => (
-                  <div key={ev.id} className="py-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
-                      <span className="font-mono text-xs text-blue-700 tabular-nums">
-                        {ev.registrations}/{ev.capacity}
-                      </span>
+                events.map((ev) => {
+                  const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+                  const isEditing = editingEventId === ev.id;
+                  return (
+                    <div key={ev.id} className="py-4">
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => handleSaveEventEdit(e, ev.id)}
+                          className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900">Edit Activity</p>
+                            <span className="font-mono text-xs text-slate-500 tabular-nums">
+                              {ev.registrations} registered
+                            </span>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Activity Title
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editEventForm.title}
+                              onChange={(e) =>
+                                setEditEventForm((p) => ({ ...p, title: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Type
+                              </label>
+                              <select
+                                value={editEventForm.type}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({
+                                    ...p,
+                                    type: e.target.value as EventHackathon['type'],
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              >
+                                <option value="Hackathon">Hackathon</option>
+                                <option value="Workshop">Workshop</option>
+                                <option value="College Fest">College-Level Activity</option>
+                                <option value="Tech Talk">Tech Talk</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Date
+                              </label>
+                              <input
+                                type="date"
+                                value={editEventForm.date}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, date: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Max Seats
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={editEventForm.capacity}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({
+                                    ...p,
+                                    capacity: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Registered So Far
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={editEventForm.registrations}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({
+                                    ...p,
+                                    registrations: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Venue / Mode
+                              </label>
+                              <input
+                                type="text"
+                                value={editEventForm.mode}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, mode: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Registration Form Link (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="url"
+                                value={editEventForm.formLink}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, formLink: e.target.value }))
+                                }
+                                placeholder="https://forms.gle/..."
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Description
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editEventForm.description}
+                              onChange={(e) =>
+                                setEditEventForm((p) => ({ ...p, description: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingEventId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs text-blue-700 tabular-nums">
+                                {ev.registrations}/{ev.capacity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => startEditingEvent(ev)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
+                            </div>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
+                          </p>
+                          {ev.imageUrl && (
+                            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-72">
+                              <img
+                                src={ev.imageUrl}
+                                alt={ev.title}
+                                className="w-full h-auto max-h-72 object-cover"
+                              />
+                            </div>
+                          )}
+                          <p className="mt-1.5 text-xs text-slate-600">{ev.description}</p>
+                          {safeFormLink && (
+                            <a
+                              href={safeFormLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                            >
+                              Registration Form
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </>
+                      )}
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
-                    </p>
-                    <p className="mt-1.5 text-xs text-slate-600">{ev.description}</p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* 6. CARERPILOT */}
+      {/* 6. COLLEGE ANNOUNCEMENTS (SAME-COLLEGE ONLY) */}
+      {activeDashboardTab === 'announcements' && (
+        <CollegeAnnouncementsSection
+          role="Staff"
+          userCollege={staffCollege}
+          searchQuery={searchQuery}
+        />
+      )}
+
+      {/* 7. CARERPILOT */}
       {activeDashboardTab === 'career' && <CareerPilotView staffMode />}
 
       {/* 7. SETTINGS */}

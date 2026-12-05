@@ -47,6 +47,33 @@ const EMPTY_PROJECT_FORM: ProjectFormState = {
   maxMembers: '4',
 };
 
+const formatIsoToDisplayDate = (rawDate: string): string => {
+  const trimmed = rawDate.trim();
+  if (!trimmed) return 'Flexible Timeline';
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const parsed = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    return parsed.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+  return trimmed;
+};
+
+const parseDisplayDateToIso = (displayDate: string): string => {
+  const trimmed = displayDate.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'flexible timeline') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
   externalSearch = '',
 }) => {
@@ -176,7 +203,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
       lookingFor: proj.lookingFor.join(', '),
       techStack: proj.techStack.join(', '),
       description: proj.description,
-      timeline: proj.timeline,
+      timeline: parseDisplayDateToIso(proj.timeline),
       maxMembers: String(proj.maxMembers),
     });
     setActiveSubTab('mine');
@@ -209,6 +236,8 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const formattedTimeline = formatIsoToDisplayDate(timeline);
+
     if (editingProjectId) {
       const ok = updateProjectListing(
         editingProjectId,
@@ -218,7 +247,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
           lookingFor,
           techStack,
           description,
-          timeline: timeline || 'Flexible Timeline',
+          timeline: formattedTimeline,
           maxMembers: parsedMax,
         },
         currentStudentKey
@@ -238,7 +267,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
         domain,
         lookingFor,
         techStack,
-        timeline: timeline || 'Flexible Timeline',
+        timeline: formattedTimeline,
         maxMembers: parsedMax,
         description,
       });
@@ -500,11 +529,10 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
                 Hackathon / Goal Timeline <span className="text-rose-600">*</span>
               </label>
               <input
-                type="text"
+                type="date"
                 required
                 value={projectForm.timeline}
                 onChange={(e) => setProjectForm((p) => ({ ...p, timeline: e.target.value }))}
-                placeholder="Expected completion or event timeline (e.g. SIH 2026 · 6 Weeks)"
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
               />
             </div>

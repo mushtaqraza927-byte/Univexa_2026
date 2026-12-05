@@ -5,14 +5,21 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ExternalLink,
+  GraduationCap,
   Home,
   Megaphone,
   Plus,
   Trophy,
   Users,
 } from 'lucide-react';
-import { useAppState } from '../../context/AppStateContext';
-import { EventHackathon, StudyMaterial } from '../../types/univexa';
+import {
+  normalizeCollegeName,
+  normalizeSafeExternalUrl,
+  useAppState,
+} from '../../context/AppStateContext';
+import { EventHackathon } from '../../types/univexa';
+import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
 
 const COLLEGE_NAV: NavItem[] = [
@@ -28,6 +35,7 @@ export const CollegeDashboard: React.FC = () => {
   const {
     collegeProfile,
     authorizedStaff,
+    authorizedStudents,
     announcements,
     events,
     studyMaterials,
@@ -36,16 +44,23 @@ export const CollegeDashboard: React.FC = () => {
     updateCollegeProfile,
     addAuthorizedStaff,
     toggleStaffStatus,
+    addAuthorizedStudent,
+    toggleStudentStatus,
     addAnnouncement,
     addEventHackathon,
-    approveStudyMaterial,
-    addStudyMaterial,
     notify,
   } = useAppState();
 
   const [searchQuery, setSearchQuery] = useState('');
 
   const collegeDisplayName = collegeProfile.name.trim() || 'College Portal';
+  const normalizedCollegeName = normalizeCollegeName(collegeProfile.name);
+  const collegeAnnouncements = normalizedCollegeName
+    ? announcements.filter((an) => {
+        const annCollege = (an.college || an.author.replace(/\s+Office$/i, '')).trim();
+        return normalizeCollegeName(annCollege) === normalizedCollegeName;
+      })
+    : announcements;
 
   // Staff addition form
   const [staffForm, setStaffForm] = useState({
@@ -56,11 +71,22 @@ export const CollegeDashboard: React.FC = () => {
     assignedClasses: '',
   });
 
+  // Student addition form
+  const [studentForm, setStudentForm] = useState({
+    name: '',
+    email: '',
+    rollNo: '',
+    branch: '',
+    semester: 'Semester 1',
+    section: '',
+  });
+
   // Announcement form
   const [annForm, setAnnForm] = useState({
     title: '',
     category: 'General' as 'General' | 'Placements' | 'Workshops' | 'Academics',
     summary: '',
+    collegeName: '',
   });
 
   // Hackathon / Event form
@@ -71,16 +97,8 @@ export const CollegeDashboard: React.FC = () => {
     mode: '',
     capacity: 100,
     prizeOrOutcome: '',
+    formLink: '',
     description: '',
-  });
-
-  // Official Resource form
-  const [resForm, setResForm] = useState({
-    title: '',
-    subject: '',
-    semester: 'Semester 1',
-    resourceType: 'Question Bank' as StudyMaterial['resourceType'],
-    summary: '',
   });
 
   const handleAddStaff = (e: React.FormEvent) => {
@@ -102,21 +120,57 @@ export const CollegeDashboard: React.FC = () => {
     });
   };
 
+  const handleAddStudent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentForm.name.trim() || !studentForm.rollNo.trim()) return;
+    addAuthorizedStudent({
+      name: studentForm.name.trim(),
+      email: studentForm.email.trim(),
+      rollNo: studentForm.rollNo.trim().toUpperCase(),
+      branch: studentForm.branch.trim() || 'CSE',
+      semester: studentForm.semester.trim() || 'Semester 1',
+      section: studentForm.section.trim() || 'A',
+    });
+    setStudentForm({
+      name: '',
+      email: '',
+      rollNo: '',
+      branch: '',
+      semester: 'Semester 1',
+      section: '',
+    });
+  };
+
   const handlePublishAnnouncement = (e: React.FormEvent) => {
     e.preventDefault();
     if (!annForm.title.trim()) return;
+    const effectiveCollege = collegeProfile.name.trim() || annForm.collegeName.trim();
+    if (!effectiveCollege) {
+      notify('Please enter your College / Institution Name so same-college students and staff can view this announcement.');
+      return;
+    }
+    if (!collegeProfile.name.trim()) {
+      updateCollegeProfile({ name: effectiveCollege });
+    }
     addAnnouncement({
       title: annForm.title.trim(),
       category: annForm.category,
-      author: `${collegeDisplayName} Office`,
+      author: `${effectiveCollege} Office`,
+      college: effectiveCollege,
       summary: annForm.summary.trim() || 'Official college notice.',
     });
-    setAnnForm({ title: '', category: 'General', summary: '' });
+    setAnnForm({ title: '', category: 'General', summary: '', collegeName: '' });
   };
 
   const handlePublishEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!eventForm.title.trim()) return;
+    const rawFormLink = eventForm.formLink.trim();
+    const safeFormLink = rawFormLink ? normalizeSafeExternalUrl(rawFormLink) : '';
+    if (rawFormLink && !safeFormLink) {
+      notify('Please enter a valid registration form URL (e.g. https://forms.gle/...).');
+      return;
+    }
     addEventHackathon({
       title: eventForm.title.trim(),
       organizer: collegeDisplayName,
@@ -125,6 +179,7 @@ export const CollegeDashboard: React.FC = () => {
       mode: eventForm.mode.trim() || 'Campus / Hybrid',
       capacity: Number(eventForm.capacity) || 100,
       prizeOrOutcome: eventForm.prizeOrOutcome.trim() || 'Participation Certificate',
+      formLink: safeFormLink || undefined,
       description: eventForm.description.trim() || 'Official campus event open to students.',
     });
     setEventForm({
@@ -134,30 +189,8 @@ export const CollegeDashboard: React.FC = () => {
       mode: '',
       capacity: 100,
       prizeOrOutcome: '',
+      formLink: '',
       description: '',
-    });
-  };
-
-  const handleUploadOfficialResource = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resForm.title.trim() || !resForm.subject.trim()) return;
-    addStudyMaterial({
-      title: resForm.title.trim(),
-      subject: resForm.subject.trim(),
-      semester: resForm.semester,
-      college: collegeDisplayName,
-      author: `${collegeDisplayName} Academic Cell`,
-      authorRole: 'College',
-      resourceType: resForm.resourceType,
-      approved: true,
-      summary: resForm.summary.trim() || 'Official college-approved syllabus material.',
-    });
-    setResForm({
-      title: '',
-      subject: '',
-      semester: 'Semester 1',
-      resourceType: 'Question Bank',
-      summary: '',
     });
   };
 
@@ -265,12 +298,12 @@ export const CollegeDashboard: React.FC = () => {
                 </button>
               </div>
               <div className="mt-3 divide-y divide-slate-100">
-                {announcements.length === 0 ? (
+                {collegeAnnouncements.length === 0 ? (
                   <p className="py-6 text-center text-xs text-slate-500">
                     No announcements published yet.
                   </p>
                 ) : (
-                  announcements.slice(0, 3).map((an) => (
+                  collegeAnnouncements.slice(0, 3).map((an) => (
                     <div key={an.id} className="py-3">
                       <p className="text-sm font-semibold text-slate-900">{an.title}</p>
                       <p className="mt-0.5 text-xs text-slate-500">
@@ -508,6 +541,131 @@ export const CollegeDashboard: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Authorized Student Accounts */}
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-950">
+                Authorized Student Accounts
+              </h2>
+              <p className="text-xs text-slate-500">
+                Pre-authorize official student accounts, USNs, and sections for campus access and event registrations.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddStudent}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
+            >
+              <input
+                type="text"
+                required
+                value={studentForm.name}
+                onChange={(e) => setStudentForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Student Name"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <input
+                type="email"
+                required
+                value={studentForm.email}
+                onChange={(e) => setStudentForm((p) => ({ ...p, email: e.target.value }))}
+                placeholder="Student Email"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                value={studentForm.rollNo}
+                onChange={(e) => setStudentForm((p) => ({ ...p, rollNo: e.target.value.toUpperCase() }))}
+                placeholder="USN / Roll No"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono"
+              />
+              <input
+                type="text"
+                value={studentForm.branch}
+                onChange={(e) => setStudentForm((p) => ({ ...p, branch: e.target.value }))}
+                placeholder="Branch (e.g. CSE)"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                value={studentForm.semester}
+                onChange={(e) => setStudentForm((p) => ({ ...p, semester: e.target.value }))}
+                placeholder="Semester"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                value={studentForm.section}
+                onChange={(e) => setStudentForm((p) => ({ ...p, section: e.target.value }))}
+                placeholder="Section"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Authorize Student
+              </button>
+            </form>
+
+            {authorizedStudents.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No student accounts authorized yet. Add an official student above.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2.5 pr-4 font-semibold">Student Name</th>
+                      <th className="py-2.5 pr-4 font-semibold">USN</th>
+                      <th className="py-2.5 pr-4 font-semibold">Branch &amp; Semester</th>
+                      <th className="py-2.5 pr-4 font-semibold">Section</th>
+                      <th className="py-2.5 pr-4 font-semibold">Status</th>
+                      <th className="py-2.5 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {authorizedStudents.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-4">
+                          <p className="font-semibold text-slate-900">{st.name}</p>
+                          <p className="text-slate-500">{st.email}</p>
+                        </td>
+                        <td className="py-3 pr-4 font-mono text-slate-700">{st.rollNo}</td>
+                        <td className="py-3 pr-4 text-slate-600">
+                          {[st.branch, st.semester].filter(Boolean).join(' · ') || '—'}
+                        </td>
+                        <td className="py-3 pr-4 text-slate-700 font-medium">
+                          {st.section ? `Section ${st.section}` : '—'}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span
+                            className={`font-semibold ${
+                              st.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {st.status}
+                          </span>
+                        </td>
+                        <td className="py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => toggleStudentStatus(st.id)}
+                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            {st.status === 'Active' ? 'Suspend' : 'Reactivate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -521,6 +679,21 @@ export const CollegeDashboard: React.FC = () => {
             <h1 className="font-display text-base font-bold text-slate-950">
               Publish College Announcement
             </h1>
+            {!normalizedCollegeName && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  College / Institution Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={annForm.collegeName}
+                  onChange={(e) => setAnnForm((p) => ({ ...p, collegeName: e.target.value }))}
+                  placeholder="Enter your college name"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Title</label>
               <input
@@ -570,15 +743,28 @@ export const CollegeDashboard: React.FC = () => {
 
           <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="font-display text-base font-bold text-slate-950 border-b border-slate-100 pb-3">
-              Published College Notices ({announcements.length})
+              Published College Notices ({collegeAnnouncements.length})
             </h2>
+            {!normalizedCollegeName && (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Set your College Name in{' '}
+                <button
+                  type="button"
+                  onClick={() => setActiveDashboardTab('profile')}
+                  className="font-semibold underline"
+                >
+                  College Info &amp; Staff
+                </button>{' '}
+                so students and staff from your college can receive these announcements.
+              </p>
+            )}
             <div className="mt-3 divide-y divide-slate-100">
-              {announcements.length === 0 ? (
+              {collegeAnnouncements.length === 0 ? (
                 <p className="py-8 text-center text-xs text-slate-500">
                   No college notices published yet.
                 </p>
               ) : (
-                announcements.map((an) => (
+                collegeAnnouncements.map((an) => (
                   <div key={an.id} className="py-4">
                     <p className="text-xs font-medium text-blue-700">
                       {an.category} · {an.date} · {an.author}
@@ -595,90 +781,15 @@ export const CollegeDashboard: React.FC = () => {
 
       {/* 4. APPROVED STUDY RESOURCES */}
       {activeDashboardTab === 'resources' && (
-        <div className="space-y-6">
-          <form
-            onSubmit={handleUploadOfficialResource}
-            className="rounded-xl border border-slate-200 bg-white p-5 space-y-3"
-          >
-            <h1 className="font-display text-base font-bold text-slate-950">
-              Share Official Approved Study Resource
-            </h1>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <input
-                type="text"
-                required
-                value={resForm.title}
-                onChange={(e) => setResForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder="Resource Title"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                required
-                value={resForm.subject}
-                onChange={(e) => setResForm((p) => ({ ...p, subject: e.target.value }))}
-                placeholder="Subject"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              />
-              <select
-                value={resForm.resourceType}
-                onChange={(e) =>
-                  setResForm((p) => ({
-                    ...p,
-                    resourceType: e.target.value as StudyMaterial['resourceType'],
-                  }))
-                }
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              >
-                <option value="Question Bank">Question Bank</option>
-                <option value="PDF Notes">PDF Notes</option>
-                <option value="Lab Manual">Lab Manual</option>
-                <option value="Syllabus Copy">Syllabus Copy</option>
-              </select>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                Publish Resource
-              </button>
-            </div>
-          </form>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="font-display text-base font-bold text-slate-950 border-b border-slate-100 pb-3">
-              Resource Approval Queue &amp; Catalog
-            </h2>
-            <div className="mt-3 divide-y divide-slate-100">
-              {studyMaterials.length === 0 ? (
-                <p className="py-8 text-center text-xs text-slate-500">
-                  No study materials submitted or published yet.
-                </p>
-              ) : (
-                studyMaterials.map((m) => (
-                  <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{m.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {m.subject} · {m.semester} · Uploaded by {m.author} ({m.authorRole})
-                      </p>
-                    </div>
-                    {m.approved ? (
-                      <span className="text-xs font-semibold text-emerald-700">Approved</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => approveStudyMaterial(m.id)}
-                        className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                      >
-                        Approve Resource
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+        <StudyMaterialsSection
+          authorName={`${collegeDisplayName} Academic Cell`}
+          authorRole="College"
+          collegeName={collegeDisplayName}
+          ownerKey={`college:${normalizedCollegeName || 'portal'}`}
+          searchQuery={searchQuery}
+          initialShowUpload
+          canApprove
+        />
       )}
 
       {/* 5. HACKATHONS & ACTIVITIES */}
@@ -744,6 +855,16 @@ export const CollegeDashboard: React.FC = () => {
                 className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
               />
             </div>
+            <div>
+              <input
+                type="text"
+                inputMode="url"
+                value={eventForm.formLink}
+                onChange={(e) => setEventForm((p) => ({ ...p, formLink: e.target.value }))}
+                placeholder="Registration Form Link (Optional, e.g. https://forms.gle/...)"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+              />
+            </div>
             <div className="flex flex-col sm:flex-row gap-3">
               <input
                 type="text"
@@ -775,6 +896,7 @@ export const CollegeDashboard: React.FC = () => {
                   ev.capacity > 0
                     ? Math.min(100, Math.round((ev.registrations / ev.capacity) * 100))
                     : 0;
+                const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
                 return (
                   <div key={ev.id} className="rounded-xl border border-slate-200 bg-white p-5">
                     <div className="flex items-start justify-between gap-2">
@@ -793,9 +915,22 @@ export const CollegeDashboard: React.FC = () => {
                     <div className="mt-3 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                       <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
                     </div>
-                    <p className="mt-2 text-xs text-slate-500 tabular-nums">
-                      {pct}% registration capacity filled · {ev.prizeOrOutcome}
-                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <p className="text-xs text-slate-500 tabular-nums">
+                        {pct}% registration capacity filled · {ev.prizeOrOutcome}
+                      </p>
+                      {safeFormLink && (
+                        <a
+                          href={safeFormLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                        >
+                          Registration Form
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
                   </div>
                 );
               })}

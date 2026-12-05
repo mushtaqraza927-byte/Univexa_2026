@@ -16,12 +16,13 @@ import { StudyMaterial } from '../../types/univexa';
 
 interface StudyMaterialsSectionProps {
   authorName: string;
-  authorRole: 'Student' | 'Staff';
+  authorRole: 'Student' | 'Staff' | 'College';
   collegeName: string;
   ownerKey: string;
   defaultSemester?: string;
   searchQuery?: string;
   initialShowUpload?: boolean;
+  canApprove?: boolean;
 }
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx'];
@@ -65,6 +66,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   defaultSemester = 'Semester 1',
   searchQuery = '',
   initialShowUpload = false,
+  canApprove = false,
 }) => {
   const {
     studyMaterials,
@@ -73,6 +75,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     deleteStudyMaterial,
     toggleBookmarkMaterial,
     downloadMaterial,
+    approveStudyMaterial,
   } = useAppState();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -218,7 +221,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
           authorRole,
           ownerKey,
           resourceType: matForm.resourceType,
-          approved: authorRole === 'Staff',
+          approved: authorRole === 'Staff' || authorRole === 'College',
           summary: matForm.summary.trim() || `${matForm.resourceType} uploaded by ${authorName}.`,
           fileName: fileToUpload.name,
           fileSize: fileToUpload.size,
@@ -578,6 +581,26 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                     By {mat.author} ({mat.authorRole}) · {mat.downloads} downloads
                   </span>
                   <div className="flex items-center gap-2">
+                    {mat.approved ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Approved
+                      </span>
+                    ) : canApprove ? (
+                      <button
+                        type="button"
+                        onClick={() => approveStudyMaterial(mat.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        Approve
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 border border-amber-200">
+                        Pending
+                      </span>
+                    )}
+
                     {isOwner && (
                       <button
                         type="button"

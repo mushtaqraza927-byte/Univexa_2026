@@ -76,6 +76,7 @@ export interface CommunityPost {
   communityName?: string;
   content: string;
   tags: string[];
+  imageUrl?: string;
   createdAt: string;
   likes: number;
   shares?: number;
@@ -179,6 +180,8 @@ export interface EventHackathon {
   prizeOrOutcome: string;
   registered?: boolean;
   registeredByKeys?: string[];
+  formLink?: string;
+  imageUrl?: string;
   description: string;
 }
 
@@ -217,12 +220,24 @@ export interface AuthorizedStaff {
   status: 'Active' | 'Suspended';
 }
 
+export interface AuthorizedStudent {
+  id: string;
+  name: string;
+  email: string;
+  rollNo: string;
+  branch: string;
+  semester: string;
+  section: string;
+  status: 'Active' | 'Suspended';
+}
+
 export interface CollegeAnnouncement {
   id: string;
   title: string;
   category: 'General' | 'Placements' | 'Workshops' | 'Academics';
   date: string;
   author: string;
+  college?: string;
   summary: string;
 }
 
@@ -313,4 +328,3 @@ export interface ActivityLogEntry {
   event: string;
   time: string;
 }
-

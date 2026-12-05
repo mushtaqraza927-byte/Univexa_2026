@@ -78,7 +78,14 @@ const ROLE_META: Record<
 };
 
 export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ mode }) => {
-  const { selectedAuthRole, setSelectedAuthRole, navigateTo, loginAsRole, notify } = useAppState();
+  const {
+    selectedAuthRole,
+    setSelectedAuthRole,
+    collegeProfile,
+    navigateTo,
+    loginAsRole,
+    notify,
+  } = useAppState();
   const [usn, setUsn] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -103,6 +110,14 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     }
     if (mode === 'register' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
+      return;
+    }
+    if (
+      selectedAuthRole === 'college' &&
+      !collegeName.trim() &&
+      (mode === 'register' || !collegeProfile.name.trim())
+    ) {
+      setErrorMsg('Please enter your College / Institution Name.');
       return;
     }
     loginAsRole(
@@ -255,10 +270,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               </div>
             )}
 
-            {(mode === 'register' ||
-              selectedAuthRole === 'staff' ||
-              selectedAuthRole === 'student') &&
-              selectedAuthRole !== 'admin' && (
+            {selectedAuthRole !== 'admin' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     College / Institution Name

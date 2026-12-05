@@ -3,6 +3,7 @@ import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_ANNOUNCEMENTS,
   INITIAL_AUTHORIZED_STAFF,
+  INITIAL_AUTHORIZED_STUDENTS,
   INITIAL_CLASS_STUDENTS,
   INITIAL_COLLEGE_PROFILE,
   INITIAL_COMMUNITIES,
@@ -25,6 +26,7 @@ import {
   ActivityLogEntry,
   AppPage,
   AuthorizedStaff,
+  AuthorizedStudent,
   ClassStudentRecord,
   CollegeAnnouncement,
   CollegeProfile,
@@ -60,6 +62,36 @@ export const getStudentIdentityKey = (profile: {
   const name = profile.name?.trim().toLowerCase();
   if (name) return `student:${name}`;
   return 'student:anonymous';
+};
+
+export const normalizeCollegeName = (value: string): string =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/['’.]/g, '')
+    .replace(/\s*&\s*/g, ' and ')
+    .replace(/[,_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const normalizeSafeExternalUrl = (raw?: string): string => {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  const schemeMatch = /^([a-zA-Z][a-zA-Z\d+\-.]*):/.exec(trimmed);
+  if (schemeMatch && !/^https?$/i.test(schemeMatch[1])) {
+    return '';
+  }
+  const candidate = schemeMatch ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (!parsed.hostname || (parsed.hostname !== 'localhost' && !parsed.hostname.includes('.'))) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
 };
 
 const upsertRegisteredStudent = (
@@ -149,6 +181,7 @@ interface PersistedState {
   placements: PlacementOpportunity[];
   collegeProfile: CollegeProfile;
   authorizedStaff: AuthorizedStaff[];
+  authorizedStudents: AuthorizedStudent[];
   announcements: CollegeAnnouncement[];
   classStudents: ClassStudentRecord[];
   pendingColleges: PendingCollege[];
@@ -177,6 +210,7 @@ const getInitialPersistedState = (): PersistedState => {
     placements: INITIAL_PLACEMENTS,
     collegeProfile: INITIAL_COLLEGE_PROFILE,
     authorizedStaff: INITIAL_AUTHORIZED_STAFF,
+    authorizedStudents: INITIAL_AUTHORIZED_STUDENTS,
     announcements: INITIAL_ANNOUNCEMENTS,
     classStudents: INITIAL_CLASS_STUDENTS,
     pendingColleges: INITIAL_PENDING_COLLEGES,
@@ -229,6 +263,7 @@ const getInitialPersistedState = (): PersistedState => {
               : [];
             return {
               ...ev,
+              formLink: normalizeSafeExternalUrl(ev.formLink) || undefined,
               registeredByKeys,
               registered: registeredByKeys.includes(activeStudentKey),
             };
@@ -240,12 +275,35 @@ const getInitialPersistedState = (): PersistedState => {
         normalizedEvents
       );
 
+      const savedCollegeName = (parsed.collegeProfile?.name || '').trim();
+      const normalizedAnnouncements: CollegeAnnouncement[] = Array.isArray(parsed.announcements)
+        ? parsed.announcements.map((an) => {
+            const rawAnnCollege = (
+              an.college ||
+              an.author?.replace(/\s+Office$/i, '') ||
+              ''
+            ).trim();
+            const isPlaceholder =
+              !rawAnnCollege || normalizeCollegeName(rawAnnCollege) === 'college portal';
+            const resolvedCollege = isPlaceholder && savedCollegeName ? savedCollegeName : rawAnnCollege;
+            return {
+              ...an,
+              college: resolvedCollege || undefined,
+              author:
+                isPlaceholder && savedCollegeName
+                  ? `${savedCollegeName} Office`
+                  : an.author,
+            };
+          })
+        : defaults.announcements;
+
       return {
         ...defaults,
         ...parsed,
         studentProfile: normalizedStudentProfile,
         registeredStudents: normalizedRegisteredStudents,
         events: normalizedEvents,
+        announcements: normalizedAnnouncements,
         staffProfile: {
           ...INITIAL_STAFF_PROFILE,
           ...(parsed.staffProfile || {}),
@@ -371,6 +429,7 @@ interface AppContextValue extends PersistedState {
     communityName?: string;
     content: string;
     tags: string[];
+    imageUrl?: string;
   }) => void;
   toggleLikePost: (id: string) => void;
   shareCommunityPost: (id: string) => void;
@@ -458,8 +517,16 @@ interface AppContextValue extends PersistedState {
   updateStaffProfile: (updates: Partial<StaffProfile>) => void;
   addAuthorizedStaff: (staff: Omit<AuthorizedStaff, 'id' | 'status'>) => void;
   toggleStaffStatus: (id: string) => void;
+  addAuthorizedStudent: (student: Omit<AuthorizedStudent, 'id' | 'status'>) => void;
+  toggleStudentStatus: (id: string) => void;
   addAnnouncement: (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => void;
-  addEventHackathon: (ev: Omit<EventHackathon, 'id' | 'registrations'>) => void;
+  addEventHackathon: (
+    ev: Omit<EventHackathon, 'id' | 'registrations'> & { registrations?: number }
+  ) => void;
+  updateEventHackathon: (
+    id: string,
+    updates: Partial<Omit<EventHackathon, 'id' | 'registered' | 'registeredByKeys'>>
+  ) => void;
   addClassStudent: (student: Omit<ClassStudentRecord, 'id'>) => void;
   updateStudentMentorNote: (studentId: string, note: string) => void;
 
@@ -929,6 +996,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     communityName?: string;
     content: string;
     tags: string[];
+    imageUrl?: string;
   }) => {
     const newPost: CommunityPost = {
       id: `cp-${Date.now()}`,
@@ -940,6 +1008,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       communityName: post.communityName,
       content: post.content,
       tags: post.tags,
+      imageUrl: post.imageUrl,
       createdAt: 'Just now',
       likes: 0,
       shares: 0,
@@ -1696,10 +1765,36 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateCollegeProfile = (updates: Partial<CollegeProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      collegeProfile: { ...prev.collegeProfile, ...updates },
-    }));
+    setState((prev) => {
+      const prevCollegeNorm = normalizeCollegeName(prev.collegeProfile.name);
+      const nextCollegeName = (updates.name ?? prev.collegeProfile.name).trim();
+      const shouldSyncAnnouncements =
+        updates.name !== undefined && nextCollegeName.length > 0;
+      const syncedAnnouncements = shouldSyncAnnouncements
+        ? prev.announcements.map((an) => {
+            const annCollege = (
+              an.college ||
+              an.author?.replace(/\s+Office$/i, '') ||
+              ''
+            ).trim();
+            const annNorm = normalizeCollegeName(annCollege);
+            const isLegacyOrSameCollege =
+              !annNorm || annNorm === 'college portal' || (prevCollegeNorm && annNorm === prevCollegeNorm);
+            if (!isLegacyOrSameCollege) return an;
+            return {
+              ...an,
+              college: nextCollegeName,
+              author: `${nextCollegeName} Office`,
+            };
+          })
+        : prev.announcements;
+
+      return {
+        ...prev,
+        collegeProfile: { ...prev.collegeProfile, ...updates },
+        announcements: syncedAnnouncements,
+      };
+    });
     notify('College information saved.');
   };
 
@@ -1727,30 +1822,63 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify('Staff account status updated.');
   };
 
-  const addAnnouncement = (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => {
-    const item: CollegeAnnouncement = {
-      ...ann,
-      id: `an-${Date.now()}`,
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
+  const addAuthorizedStudent = (student: Omit<AuthorizedStudent, 'id' | 'status'>) => {
+    const newItem: AuthorizedStudent = {
+      ...student,
+      id: `astu-${Date.now()}`,
+      status: 'Active',
     };
     setState((prev) => ({
       ...prev,
-      announcements: [item, ...prev.announcements],
-      activityLogs: appendActivity(prev, `Published announcement: "${ann.title}"`),
-      notifications: pushNotification(prev, 'New Campus Announcement', ann.title),
+      authorizedStudents: [newItem, ...prev.authorizedStudents],
+      activityLogs: appendActivity(prev, `Authorized student account: ${student.name} (${student.rollNo})`),
     }));
+    notify(`Authorized student account created for ${student.name}`);
+  };
+
+  const toggleStudentStatus = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      authorizedStudents: prev.authorizedStudents.map((s) =>
+        s.id === id ? { ...s, status: s.status === 'Active' ? 'Suspended' : 'Active' } : s
+      ),
+    }));
+    notify('Student account status updated.');
+  };
+
+  const addAnnouncement = (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => {
+    setState((prev) => {
+      const resolvedCollege = ann.college?.trim() || prev.collegeProfile.name.trim();
+      const item: CollegeAnnouncement = {
+        ...ann,
+        college: resolvedCollege || undefined,
+        id: `an-${Date.now()}`,
+        date: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+      };
+      return {
+        ...prev,
+        announcements: [item, ...prev.announcements],
+        activityLogs: appendActivity(prev, `Published announcement: "${ann.title}"`),
+        notifications: pushNotification(prev, 'New Campus Announcement', ann.title),
+      };
+    });
     notify(`Published announcement "${ann.title}"`);
   };
 
-  const addEventHackathon = (ev: Omit<EventHackathon, 'id' | 'registrations'>) => {
+  const addEventHackathon = (
+    ev: Omit<EventHackathon, 'id' | 'registrations'> & { registrations?: number }
+  ) => {
+    const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+    const initialRegistrations = Math.max(0, Math.floor(Number(ev.registrations) || 0));
     const item: EventHackathon = {
       ...ev,
+      formLink: safeFormLink || undefined,
       id: `ev-${Date.now()}`,
-      registrations: 0,
+      registrations: initialRegistrations,
       registered: false,
       registeredByKeys: [],
     };
@@ -1761,6 +1889,47 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       notifications: pushNotification(prev, `New ${ev.type}`, `${ev.title} (${ev.date})`),
     }));
     notify(`Published "${ev.title}"`);
+  };
+
+  const updateEventHackathon = (
+    id: string,
+    updates: Partial<Omit<EventHackathon, 'id' | 'registered' | 'registeredByKeys'>>
+  ) => {
+    setState((prev) => {
+      const existing = prev.events.find((ev) => ev.id === id);
+      if (!existing) return prev;
+      const nextFormLink =
+        updates.formLink !== undefined
+          ? normalizeSafeExternalUrl(updates.formLink) || undefined
+          : existing.formLink;
+      const nextCapacity =
+        updates.capacity !== undefined
+          ? Math.max(1, Number(updates.capacity) || existing.capacity)
+          : existing.capacity;
+      const nextRegistrations =
+        updates.registrations !== undefined
+          ? Math.max(0, Math.floor(Number(updates.registrations) || 0))
+          : existing.registrations;
+      return {
+        ...prev,
+        events: prev.events.map((ev) =>
+          ev.id === id
+            ? {
+                ...ev,
+                ...updates,
+                capacity: nextCapacity,
+                registrations: nextRegistrations,
+                formLink: nextFormLink,
+              }
+            : ev
+        ),
+        activityLogs: appendActivity(
+          prev,
+          `Updated event: "${updates.title?.trim() || existing.title}"`
+        ),
+      };
+    });
+    notify('Event details updated.');
   };
 
   const addClassStudent = (student: Omit<ClassStudentRecord, 'id'>) => {
@@ -1903,8 +2072,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateCollegeProfile,
         addAuthorizedStaff,
         toggleStaffStatus,
+        addAuthorizedStudent,
+        toggleStudentStatus,
         addAnnouncement,
         addEventHackathon,
+        updateEventHackathon,
         addClassStudent,
         updateStudentMentorNote,
         reviewPendingCollege,

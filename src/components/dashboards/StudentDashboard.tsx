@@ -6,15 +6,24 @@ import {
   Calendar,
   CheckCircle2,
   Compass,
+  ExternalLink,
   FolderKanban,
   Home,
+  Megaphone,
   Trash2,
   User,
   Users,
+  X,
 } from 'lucide-react';
-import { getStudentIdentityKey, useAppState } from '../../context/AppStateContext';
-import { SkillItem } from '../../types/univexa';
+import {
+  getStudentIdentityKey,
+  normalizeCollegeName,
+  normalizeSafeExternalUrl,
+  useAppState,
+} from '../../context/AppStateContext';
+import { EventHackathon, SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
+import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { CommunityView } from '../community/CommunityView';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
@@ -27,6 +36,7 @@ const STUDENT_NAV: NavItem[] = [
   { id: 'community', label: 'Community', Icon: Users },
   { id: 'projects', label: 'Projects & Teams', Icon: FolderKanban },
   { id: 'opportunities', label: 'Events & Placements', Icon: Briefcase },
+  { id: 'announcements', label: 'Announcements', Icon: Megaphone },
   { id: 'career', label: 'Career Pilot', Icon: Bot },
 ];
 
@@ -36,6 +46,7 @@ export const StudentDashboard: React.FC = () => {
     studyMaterials,
     communities,
     projects,
+    announcements,
     events,
     placements,
     activeDashboardTab,
@@ -91,6 +102,17 @@ export const StudentDashboard: React.FC = () => {
   ]);
 
   const [oppTab, setOppTab] = useState<'events' | 'placements'>('events');
+  const [activeFormEvent, setActiveFormEvent] = useState<EventHackathon | null>(null);
+
+  const handleRegisterWithForm = (ev: EventHackathon) => {
+    if (!ev.registered) {
+      toggleRegisterEvent(ev.id);
+    }
+    const safeUrl = normalizeSafeExternalUrl(ev.formLink);
+    if (safeUrl) {
+      setActiveFormEvent(ev);
+    }
+  };
 
   const displayName = studentProfile.name.trim() || 'Student';
   const firstName = studentProfile.name.trim().split(/\s+/)[0] || '';
@@ -118,6 +140,15 @@ export const StudentDashboard: React.FC = () => {
         pl.location.toLowerCase().includes(q)
     );
   }, [placements, globalSearch]);
+
+  const normalizedStudentCollege = normalizeCollegeName(studentProfile.college);
+  const collegeMatchedAnnouncements = useMemo(() => {
+    if (!normalizedStudentCollege) return [];
+    return announcements.filter((an) => {
+      const annCollege = (an.college || an.author.replace(/\s+Office$/i, '')).trim();
+      return normalizeCollegeName(annCollege) === normalizedStudentCollege;
+    });
+  }, [announcements, normalizedStudentCollege]);
 
   const searchResults = useMemo<SearchResultItem[]>(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -202,6 +233,27 @@ export const StudentDashboard: React.FC = () => {
       }
     });
 
+    const normalizedStudentCollege = normalizeCollegeName(studentProfile.college);
+    if (normalizedStudentCollege) {
+      announcements.forEach((an) => {
+        const annCollege = (an.college || an.author.replace(/\s+Office$/i, '')).trim();
+        if (
+          normalizeCollegeName(annCollege) === normalizedStudentCollege &&
+          (an.title.toLowerCase().includes(q) ||
+            an.summary.toLowerCase().includes(q) ||
+            an.category.toLowerCase().includes(q))
+        ) {
+          results.push({
+            id: `an-${an.id}`,
+            title: an.title,
+            subtitle: `${an.category} · ${an.date}`,
+            category: 'Announcement',
+            onSelect: () => setActiveDashboardTab('announcements'),
+          });
+        }
+      });
+    }
+
     STUDENT_NAV.forEach((nav) => {
       if (nav.label.toLowerCase().includes(q)) {
         results.push({
@@ -215,7 +267,17 @@ export const StudentDashboard: React.FC = () => {
     });
 
     return results;
-  }, [globalSearch, studyMaterials, projects, events, placements, communities, setActiveDashboardTab]);
+  }, [
+    globalSearch,
+    studyMaterials,
+    projects,
+    announcements,
+    studentProfile.college,
+    events,
+    placements,
+    communities,
+    setActiveDashboardTab,
+  ]);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -414,27 +476,53 @@ export const StudentDashboard: React.FC = () => {
                     </p>
                   </div>
                 ) : (
-                  events.slice(0, 3).map((ev) => (
-                    <div key={ev.id} className="flex items-center justify-between gap-4 py-3.5">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-slate-900 truncate">{ev.title}</h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {ev.date} · {ev.mode} · {ev.organizer}
-                        </p>
+                  events.slice(0, 3).map((ev) => {
+                    const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+                    return (
+                      <div key={ev.id} className="flex items-center justify-between gap-4 py-3.5">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900 truncate">{ev.title}</h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {ev.date} · {ev.mode} · {ev.organizer}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {safeFormLink && ev.registered && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveFormEvent(ev)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+                            >
+                              Open Form
+                              <ExternalLink className="h-3 w-3" />
+                            </button>
+                          )}
+                          {safeFormLink && !ev.registered ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRegisterWithForm(ev)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                            >
+                              Register
+                              <ExternalLink className="h-3 w-3" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleRegisterEvent(ev.id)}
+                              className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                ev.registered
+                                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                              }`}
+                            >
+                              {ev.registered ? 'Registered' : 'Register'}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleRegisterEvent(ev.id)}
-                        className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          ev.registered
-                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'bg-blue-600 text-white hover:bg-blue-700'
-                        }`}
-                      >
-                        {ev.registered ? 'Registered' : 'Register'}
-                      </button>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -514,6 +602,52 @@ export const StudentDashboard: React.FC = () => {
                 )}
               </div>
             </div>
+          </div>
+
+          {/* College Announcements (Same-College Only) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="font-display text-base font-bold text-slate-950">
+                College Announcements ({collegeMatchedAnnouncements.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab('announcements')}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            {!normalizedStudentCollege ? (
+              <div className="py-6 text-center">
+                <p className="text-xs font-medium text-slate-700">
+                  Add your College Name in Profile &amp; Goals to see announcements from your college.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveDashboardTab('profile')}
+                  className="mt-2 text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Set College in Profile &amp; Goals →
+                </button>
+              </div>
+            ) : collegeMatchedAnnouncements.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No announcements published by {studentProfile.college.trim()} yet.
+              </p>
+            ) : (
+              <div className="mt-3 divide-y divide-slate-100">
+                {collegeMatchedAnnouncements.slice(0, 3).map((an) => (
+                  <div key={an.id} className="py-3">
+                    <p className="text-[11px] font-semibold text-blue-700">
+                      {an.category} · {an.date} · {an.author}
+                    </p>
+                    <h3 className="mt-0.5 text-sm font-semibold text-slate-900">{an.title}</h3>
+                    <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">{an.summary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* CareerPilot CTA Banner */}
@@ -866,40 +1000,75 @@ export const StudentDashboard: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {filteredEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
-                  >
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">
-                        {ev.type} · {ev.date} · {ev.mode}
-                      </p>
-                      <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                        {ev.title}
-                      </h3>
-                      <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
-                      <p className="mt-3 text-xs font-medium text-blue-700">{ev.prizeOrOutcome}</p>
-                    </div>
+                {filteredEvents.map((ev) => {
+                  const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+                  return (
+                    <div
+                      key={ev.id}
+                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+                    >
+                      <div>
+                        <p className="text-xs font-medium text-slate-500">
+                          {ev.type} · {ev.date} · {ev.mode}
+                        </p>
+                        <h3 className="mt-1 font-display text-base font-bold text-slate-950">
+                          {ev.title}
+                        </h3>
+                        <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
+                        {ev.imageUrl && (
+                          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-72">
+                            <img
+                              src={ev.imageUrl}
+                              alt={ev.title}
+                              className="w-full h-auto max-h-72 object-cover"
+                            />
+                          </div>
+                        )}
+                        <p className="mt-3 text-xs font-medium text-blue-700">{ev.prizeOrOutcome}</p>
+                      </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-xs text-slate-500 tabular-nums">
-                        {ev.organizer} · {ev.registrations}/{ev.capacity} registered
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleRegisterEvent(ev.id)}
-                        className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-                          ev.registered
-                            ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'bg-blue-600 text-white hover:bg-blue-700'
-                        }`}
-                      >
-                        {ev.registered ? 'Registered' : 'Register Now'}
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          {ev.organizer} · {ev.registrations}/{ev.capacity} registered
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {safeFormLink && ev.registered && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveFormEvent(ev)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors whitespace-nowrap"
+                            >
+                              Open Form
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {safeFormLink && !ev.registered ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRegisterWithForm(ev)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                            >
+                              Register Now
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => toggleRegisterEvent(ev.id)}
+                              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                ev.registered
+                                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                              }`}
+                            >
+                              {ev.registered ? 'Registered' : 'Register Now'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )
           ) : filteredPlacements.length === 0 ? (
@@ -965,7 +1134,17 @@ export const StudentDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 7. CAREER AI */}
+      {/* 7. COLLEGE ANNOUNCEMENTS (SAME-COLLEGE ONLY) */}
+      {activeDashboardTab === 'announcements' && (
+        <CollegeAnnouncementsSection
+          role="Student"
+          userCollege={studentProfile.college}
+          searchQuery={globalSearch}
+          onConfigureCollege={() => setActiveDashboardTab('profile')}
+        />
+      )}
+
+      {/* 8. CAREER AI */}
       {activeDashboardTab === 'career' && <CareerPilotView />}
 
       {/* 8. SETTINGS */}
@@ -991,6 +1170,58 @@ export const StudentDashboard: React.FC = () => {
                 />
               </label>
             ))}
+          </div>
+        </div>
+      )}
+
+      {activeFormEvent && normalizeSafeExternalUrl(activeFormEvent.formLink) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">
+                  Registration Form
+                </p>
+                <h2 className="mt-0.5 font-display text-lg font-bold text-slate-950">
+                  {activeFormEvent.title}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {activeFormEvent.type} · {activeFormEvent.date} · {activeFormEvent.organizer}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveFormEvent(null)}
+                aria-label="Close registration form dialog"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              You have registered for this event. Use the button below to open and complete the
+              organizer&apos;s registration form.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveFormEvent(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              <a
+                href={normalizeSafeExternalUrl(activeFormEvent.formLink)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Open Registration Form
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
           </div>
         </div>
       )}

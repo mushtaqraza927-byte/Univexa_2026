@@ -1,6 +1,7 @@
 import {
   ActivityLogEntry,
   AuthorizedStaff,
+  AuthorizedStudent,
   ClassStudentRecord,
   CollegeAnnouncement,
   CollegeProfile,
@@ -68,6 +69,8 @@ export const INITIAL_COLLEGE_PROFILE: CollegeProfile = {
 };
 
 export const INITIAL_AUTHORIZED_STAFF: AuthorizedStaff[] = [];
+
+export const INITIAL_AUTHORIZED_STUDENTS: AuthorizedStudent[] = [];
 
 export const INITIAL_ANNOUNCEMENTS: CollegeAnnouncement[] = [];
 

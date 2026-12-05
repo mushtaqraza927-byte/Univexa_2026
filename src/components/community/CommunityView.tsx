@@ -5,6 +5,7 @@ import {
   Clock,
   Hash,
   Heart,
+  Image as ImageIcon,
   Inbox,
   LogOut,
   Mail,
@@ -75,6 +76,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const [problemText, setProblemText] = useState('');
   const [newCategory, setNewCategory] = useState<CommunityPost['category']>('General Discussion');
   const [newTags, setNewTags] = useState('');
+  const [postImage, setPostImage] = useState<string>('');
+  const [postImageName, setPostImageName] = useState<string>('');
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
@@ -233,9 +236,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       communityName: selectedCommunity?.name,
       content: problemText.trim(),
       tags: parsedTags.length > 0 ? parsedTags : ['General'],
+      imageUrl: postImage || undefined,
     });
     setProblemText('');
     setNewTags('');
+    setPostImage('');
+    setPostImageName('');
     setComposerOpen(false);
   };
 
@@ -625,6 +631,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Attach Single Image (Optional)
+                </label>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
+                    <ImageIcon className="h-4 w-4 text-blue-600" />
+                    <span>Choose Image</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 3 * 1024 * 1024) {
+                          notify('Image size should be under 3MB.');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = (ev) => {
+                          setPostImage(ev.target?.result as string);
+                          setPostImageName(file.name);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {postImageName ? (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs text-slate-600 truncate">{postImageName}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPostImage('');
+                          setPostImageName('');
+                        }}
+                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Remove image"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-slate-400">No image chosen</span>
+                  )}
+                </div>
+                {postImage && (
+                  <div className="mt-2.5 relative w-full h-36 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                    <img src={postImage} alt="Preview" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -730,6 +790,17 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                     <p className="mt-3.5 text-sm leading-relaxed text-slate-800 whitespace-pre-line">
                       {post.content}
                     </p>
+
+                    {/* Attached Image */}
+                    {post.imageUrl && (
+                      <div className="mt-3.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-96">
+                        <img
+                          src={post.imageUrl}
+                          alt="Post attachment"
+                          className="w-full h-auto max-h-96 object-cover"
+                        />
+                      </div>
+                    )}
 
                     {/* Tags */}
                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-blue-700">
