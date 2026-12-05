@@ -83,6 +83,16 @@ export interface CommunityPost {
   comments: CommunityComment[];
 }
 
+export interface CommunityJoinRequest {
+  id: string;
+  applicantKey: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantCollege: string;
+  status: 'Pending' | 'Accepted' | 'Rejected';
+  createdAt: string;
+}
+
 export interface CommunityGroup {
   id: string;
   name: string;
@@ -90,21 +100,70 @@ export interface CommunityGroup {
   category: string;
   description: string;
   joined: boolean;
+  memberKeys?: string[];
+  joinRequests?: CommunityJoinRequest[];
   ownerKey?: string;
   ownerEmail?: string;
   ownerName?: string;
+}
+
+export interface RegisteredStudentRecord {
+  id: string;
+  studentKey: string;
+  name: string;
+  email: string;
+  rollNo: string;
+  college: string;
+  branch: string;
+  semester: string;
+  section: string;
+  cgpa: string;
+  bio: string;
+  skills: SkillItem[];
+  eventsJoinedCount?: number;
+  registeredAt: string;
+}
+
+export interface ProjectTeamMember {
+  memberKey: string;
+  name: string;
+  email: string;
+  college: string;
+  role: string;
+  joinedAt: string;
+}
+
+export interface ProjectJoinRequest {
+  id: string;
+  applicantKey: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantCollege: string;
+  message: string;
+  relevantSkills: string;
+  reason: string;
+  status: 'Pending' | 'Accepted' | 'Rejected';
+  createdAt: string;
 }
 
 export interface ProjectListing {
   id: string;
   title: string;
   lead: string;
+  ownerKey: string;
+  ownerEmail: string;
   college: string;
   domain: string;
   lookingFor: string[];
   techStack: string[];
+  timeline: string;
+  maxMembers: number;
   teamSize: string;
   description: string;
+  status: 'Active' | 'Completed';
+  members: ProjectTeamMember[];
+  joinRequests: ProjectJoinRequest[];
+  createdAt: string;
   joined?: boolean;
 }
 
@@ -119,6 +178,7 @@ export interface EventHackathon {
   capacity: number;
   prizeOrOutcome: string;
   registered?: boolean;
+  registeredByKeys?: string[];
   description: string;
 }
 

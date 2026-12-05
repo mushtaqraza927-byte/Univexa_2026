@@ -14,6 +14,7 @@ import {
   INITIAL_PLATFORM_SETTINGS,
   INITIAL_PLATFORM_USERS,
   INITIAL_PROJECTS,
+  INITIAL_REGISTERED_STUDENTS,
   INITIAL_REPORTED_ITEMS,
   INITIAL_STAFF_PROFILE,
   INITIAL_STUDENT_PROFILE,
@@ -28,6 +29,7 @@ import {
   CollegeAnnouncement,
   CollegeProfile,
   CommunityGroup,
+  CommunityJoinRequest,
   CommunityPost,
   EventHackathon,
   NotificationItem,
@@ -35,7 +37,9 @@ import {
   PlacementOpportunity,
   PlatformSettings,
   PlatformUserRecord,
+  ProjectJoinRequest,
   ProjectListing,
+  RegisteredStudentRecord,
   ReportedItem,
   StaffProfile,
   StudentProfile,
@@ -44,8 +48,82 @@ import {
   UserRole,
 } from '../types/univexa';
 
+export const getStudentIdentityKey = (profile: {
+  email?: string;
+  rollNo?: string;
+  name?: string;
+}): string => {
+  const email = profile.email?.trim().toLowerCase();
+  if (email) return `student:${email}`;
+  const rollNo = profile.rollNo?.trim().toLowerCase();
+  if (rollNo) return `student:${rollNo}`;
+  const name = profile.name?.trim().toLowerCase();
+  if (name) return `student:${name}`;
+  return 'student:anonymous';
+};
+
+const upsertRegisteredStudent = (
+  list: RegisteredStudentRecord[],
+  profile: StudentProfile,
+  previousKey?: string
+): RegisteredStudentRecord[] => {
+  const cleanEmail = profile.email.trim();
+  const cleanName = profile.name.trim();
+  const cleanRoll = profile.rollNo.trim();
+  if (!cleanEmail && !cleanName && !cleanRoll && profile.skills.length === 0) {
+    return list;
+  }
+  const studentKey = getStudentIdentityKey(profile);
+  const matchIndex = list.findIndex(
+    (item) =>
+      item.studentKey === studentKey ||
+      (previousKey && item.studentKey === previousKey) ||
+      (cleanEmail && item.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
+      (!item.email.trim() && cleanRoll && item.rollNo.trim().toLowerCase() === cleanRoll.toLowerCase())
+  );
+
+  const nextRecord: RegisteredStudentRecord = {
+    id: matchIndex >= 0 ? list[matchIndex].id : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    studentKey,
+    name: cleanName || (matchIndex >= 0 ? list[matchIndex].name : 'Student'),
+    email: cleanEmail || (matchIndex >= 0 ? list[matchIndex].email : ''),
+    rollNo: cleanRoll || (matchIndex >= 0 ? list[matchIndex].rollNo : ''),
+    college: profile.college.trim() || (matchIndex >= 0 ? list[matchIndex].college : ''),
+    branch: profile.branch.trim() || (matchIndex >= 0 ? list[matchIndex].branch : ''),
+    semester: profile.semester.trim() || (matchIndex >= 0 ? list[matchIndex].semester : ''),
+    section: profile.section.trim() || (matchIndex >= 0 ? list[matchIndex].section : ''),
+    cgpa: profile.cgpa.trim() || (matchIndex >= 0 ? list[matchIndex].cgpa : ''),
+    bio: profile.bio.trim() || (matchIndex >= 0 ? list[matchIndex].bio : ''),
+    skills: Array.isArray(profile.skills) ? profile.skills : [],
+    eventsJoinedCount: matchIndex >= 0 ? (list[matchIndex].eventsJoinedCount ?? 0) : 0,
+    registeredAt:
+      matchIndex >= 0
+        ? list[matchIndex].registeredAt
+        : new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+  };
+
+  if (matchIndex >= 0) {
+    return list.map((item, idx) => (idx === matchIndex ? nextRecord : item));
+  }
+  return [nextRecord, ...list];
+};
+
+const syncStudentEventCounts = (
+  students: RegisteredStudentRecord[],
+  events: EventHackathon[]
+): RegisteredStudentRecord[] => {
+  if (events.length === 0) return students;
+  return students.map((stu) => ({
+    ...stu,
+    eventsJoinedCount: events.filter((ev) =>
+      Array.isArray(ev.registeredByKeys) ? ev.registeredByKeys.includes(stu.studentKey) : false
+    ).length,
+  }));
+};
+
 interface PersistedState {
   studentProfile: StudentProfile;
+  registeredStudents: RegisteredStudentRecord[];
   staffProfile: StaffProfile;
   studyMaterials: StudyMaterial[];
   communityPosts: CommunityPost[];
@@ -73,6 +151,7 @@ const STORAGE_KEY = 'univexa_frontend_state_v2';
 const getInitialPersistedState = (): PersistedState => {
   const defaults: PersistedState = {
     studentProfile: INITIAL_STUDENT_PROFILE,
+    registeredStudents: INITIAL_REGISTERED_STUDENTS,
     staffProfile: INITIAL_STAFF_PROFILE,
     studyMaterials: INITIAL_STUDY_MATERIALS,
     communityPosts: INITIAL_COMMUNITY_POSTS,
@@ -98,13 +177,59 @@ const getInitialPersistedState = (): PersistedState => {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const normalizedStudentProfile: StudentProfile = {
+        ...INITIAL_STUDENT_PROFILE,
+        ...(parsed.studentProfile || {}),
+        skills: Array.isArray(parsed.studentProfile?.skills) ? parsed.studentProfile.skills : [],
+        goals: Array.isArray(parsed.studentProfile?.goals) ? parsed.studentProfile.goals : [],
+      };
+      let normalizedRegisteredStudents: RegisteredStudentRecord[] = Array.isArray(
+        parsed.registeredStudents
+      )
+        ? parsed.registeredStudents.map((s) => ({
+            ...s,
+            studentKey: s.studentKey || getStudentIdentityKey(s),
+            name: s.name ?? 'Student',
+            email: s.email ?? '',
+            rollNo: s.rollNo ?? '',
+            college: s.college ?? '',
+            branch: s.branch ?? '',
+            semester: s.semester ?? '',
+            section: s.section ?? '',
+            cgpa: s.cgpa ?? '',
+            bio: s.bio ?? '',
+            skills: Array.isArray(s.skills) ? s.skills : [],
+            registeredAt: s.registeredAt ?? 'Registered',
+          }))
+        : defaults.registeredStudents;
+
+      const activeStudentKey = getStudentIdentityKey(normalizedStudentProfile);
+      const normalizedEvents: EventHackathon[] = Array.isArray(parsed.events)
+        ? parsed.events.map((ev) => {
+            const registeredByKeys = Array.isArray(ev.registeredByKeys)
+              ? ev.registeredByKeys
+              : ev.registered && activeStudentKey !== 'student:anonymous'
+              ? [activeStudentKey]
+              : [];
+            return {
+              ...ev,
+              registeredByKeys,
+              registered: registeredByKeys.includes(activeStudentKey),
+            };
+          })
+        : defaults.events;
+
+      normalizedRegisteredStudents = syncStudentEventCounts(
+        upsertRegisteredStudent(normalizedRegisteredStudents, normalizedStudentProfile),
+        normalizedEvents
+      );
+
       return {
         ...defaults,
         ...parsed,
-        studentProfile: {
-          ...INITIAL_STUDENT_PROFILE,
-          ...(parsed.studentProfile || {}),
-        },
+        studentProfile: normalizedStudentProfile,
+        registeredStudents: normalizedRegisteredStudents,
+        events: normalizedEvents,
         staffProfile: {
           ...INITIAL_STAFF_PROFILE,
           ...(parsed.staffProfile || {}),
@@ -129,7 +254,51 @@ const getInitialPersistedState = (): PersistedState => {
               likes: typeof p.likes === 'number' ? p.likes : 0,
             }))
           : defaults.communityPosts,
-        communities: Array.isArray(parsed.communities) ? parsed.communities : defaults.communities,
+        communities: Array.isArray(parsed.communities)
+          ? parsed.communities.map((g) => {
+              const fallbackKey =
+                g.joined && activeStudentKey !== 'student:anonymous' ? [activeStudentKey] : [];
+              const memberKeys = Array.isArray(g.memberKeys)
+                ? g.memberKeys
+                : g.ownerKey && g.joined
+                ? Array.from(new Set([g.ownerKey, ...fallbackKey]))
+                : fallbackKey;
+              return {
+                ...g,
+                memberKeys,
+                joinRequests: Array.isArray(g.joinRequests) ? g.joinRequests : [],
+                joined:
+                  memberKeys.includes(activeStudentKey) ||
+                  (Boolean(g.ownerKey) && g.ownerKey === activeStudentKey),
+              };
+            })
+          : defaults.communities,
+        projects: Array.isArray(parsed.projects)
+          ? parsed.projects.map((pr) => {
+              const members = Array.isArray(pr.members) ? pr.members : [];
+              const maxMembers =
+                typeof pr.maxMembers === 'number' && pr.maxMembers > 0 ? pr.maxMembers : 4;
+              return {
+                ...pr,
+                title: pr.title ?? 'Untitled Project',
+                lead: pr.lead ?? 'Student',
+                ownerKey: pr.ownerKey ?? '',
+                ownerEmail: pr.ownerEmail ?? '',
+                college: pr.college ?? '',
+                domain: pr.domain ?? 'General',
+                lookingFor: Array.isArray(pr.lookingFor) ? pr.lookingFor : [],
+                techStack: Array.isArray(pr.techStack) ? pr.techStack : [],
+                timeline: pr.timeline ?? '',
+                maxMembers,
+                teamSize: pr.teamSize ?? `${members.length || 1} / ${maxMembers} members`,
+                description: pr.description ?? '',
+                status: pr.status === 'Completed' ? 'Completed' : 'Active',
+                members,
+                joinRequests: Array.isArray(pr.joinRequests) ? pr.joinRequests : [],
+                createdAt: pr.createdAt ?? 'Recently',
+              };
+            })
+          : defaults.projects,
         studyMaterials: Array.isArray(parsed.studyMaterials)
           ? parsed.studyMaterials
           : defaults.studyMaterials,
@@ -199,10 +368,71 @@ interface AppContextValue extends PersistedState {
   createCommunityGroup: (
     group: Omit<CommunityGroup, 'id' | 'membersCount' | 'joined'> & { joined?: boolean }
   ) => void;
-  deleteCommunityGroup: (id: string, requesterKey: string) => boolean;
-  toggleJoinCommunity: (id: string) => void;
+  deleteCommunityGroup: (id: string, requesterKey: string, requesterEmail?: string) => boolean;
+  toggleJoinCommunity: (id: string, userKey?: string) => void;
+  submitCommunityJoinRequest: (
+    communityId: string,
+    applicant: {
+      applicantKey: string;
+      applicantName: string;
+      applicantEmail: string;
+      applicantCollege: string;
+    }
+  ) => boolean;
+  reviewCommunityJoinRequest: (
+    communityId: string,
+    requestId: string,
+    decision: 'Accepted' | 'Rejected',
+    requesterKey: string,
+    requesterEmail?: string
+  ) => boolean;
   toggleJoinProject: (id: string) => void;
-  addProjectListing: (project: Omit<ProjectListing, 'id' | 'joined'>) => void;
+  addProjectListing: (project: {
+    title: string;
+    lead: string;
+    ownerKey: string;
+    ownerEmail: string;
+    college: string;
+    domain: string;
+    lookingFor: string[];
+    techStack: string[];
+    timeline: string;
+    maxMembers: number;
+    description: string;
+  }) => void;
+  updateProjectListing: (
+    id: string,
+    updates: {
+      title: string;
+      domain: string;
+      lookingFor: string[];
+      techStack: string[];
+      description: string;
+      timeline: string;
+      maxMembers: number;
+    },
+    requesterKey: string
+  ) => boolean;
+  deleteProjectListing: (id: string, requesterKey: string) => boolean;
+  markProjectCompleted: (id: string, requesterKey: string) => boolean;
+  submitProjectJoinRequest: (
+    projectId: string,
+    request: {
+      applicantKey: string;
+      applicantName: string;
+      applicantEmail: string;
+      applicantCollege: string;
+      message: string;
+      relevantSkills: string;
+      reason: string;
+    }
+  ) => boolean;
+  reviewProjectJoinRequest: (
+    projectId: string,
+    requestId: string,
+    decision: 'Accepted' | 'Rejected',
+    requesterKey: string
+  ) => boolean;
   toggleRegisterEvent: (id: string) => void;
   addPlacementOpportunity: (opp: Omit<PlacementOpportunity, 'id' | 'applied'>) => void;
   applyPlacement: (id: string) => void;
@@ -323,13 +553,82 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeUserEmail: cleanEmail || prev.activeUserEmail || '',
       };
       if (role === 'student') {
-        next.studentProfile = {
-          ...prev.studentProfile,
-          name: cleanName || prev.studentProfile.name,
-          email: cleanEmail || prev.studentProfile.email,
-          college: cleanCollege || prev.studentProfile.college,
-          rollNo: cleanUsn || prev.studentProfile.rollNo,
-        };
+        const syncedStudents = upsertRegisteredStudent(
+          prev.registeredStudents,
+          prev.studentProfile
+        );
+
+        const existingStudent = syncedStudents.find(
+          (stu) =>
+            (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
+            (!cleanEmail && cleanUsn && stu.rollNo.trim().toLowerCase() === cleanUsn.toLowerCase())
+        );
+
+        const isDifferentEmail =
+          Boolean(cleanEmail) &&
+          Boolean(prev.studentProfile.email.trim()) &&
+          cleanEmail.toLowerCase() !== prev.studentProfile.email.trim().toLowerCase();
+
+        const isDifferentUsn =
+          !cleanEmail &&
+          Boolean(cleanUsn) &&
+          Boolean(prev.studentProfile.rollNo.trim()) &&
+          cleanUsn.toLowerCase() !== prev.studentProfile.rollNo.trim().toLowerCase();
+
+        if (existingStudent) {
+          const isSameActiveProfile =
+            existingStudent.studentKey === getStudentIdentityKey(prev.studentProfile);
+          next.studentProfile = {
+            ...INITIAL_STUDENT_PROFILE,
+            name: cleanName || existingStudent.name,
+            email: cleanEmail || existingStudent.email,
+            college: cleanCollege || existingStudent.college,
+            rollNo: cleanUsn || existingStudent.rollNo,
+            branch: existingStudent.branch,
+            semester: existingStudent.semester,
+            section: existingStudent.section,
+            cgpa: existingStudent.cgpa,
+            bio: existingStudent.bio,
+            skills: existingStudent.skills,
+            goals: isSameActiveProfile ? prev.studentProfile.goals : [],
+          };
+        } else if (isDifferentEmail || isDifferentUsn) {
+          next.studentProfile = {
+            ...INITIAL_STUDENT_PROFILE,
+            name: cleanName,
+            email: cleanEmail,
+            college: cleanCollege,
+            rollNo: cleanUsn,
+          };
+        } else {
+          next.studentProfile = {
+            ...prev.studentProfile,
+            name: cleanName || prev.studentProfile.name,
+            email: cleanEmail || prev.studentProfile.email,
+            college: cleanCollege || prev.studentProfile.college,
+            rollNo: cleanUsn || prev.studentProfile.rollNo,
+          };
+        }
+
+        const prevStudentKey = getStudentIdentityKey(prev.studentProfile);
+        const nextStudentKey = getStudentIdentityKey(next.studentProfile);
+        const updatedEvents = prev.events.map((ev) => {
+          const keys = Array.isArray(ev.registeredByKeys)
+            ? ev.registeredByKeys
+            : ev.registered && prevStudentKey !== 'student:anonymous'
+            ? [prevStudentKey]
+            : [];
+          return {
+            ...ev,
+            registeredByKeys: keys,
+            registered: keys.includes(nextStudentKey),
+          };
+        });
+        next.events = updatedEvents;
+        next.registeredStudents = syncStudentEventCounts(
+          upsertRegisteredStudent(syncedStudents, next.studentProfile),
+          updatedEvents
+        );
       } else if (role === 'staff') {
         next.staffProfile = {
           ...prev.staffProfile,
@@ -344,6 +643,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           placementEmail: cleanEmail || prev.collegeProfile.placementEmail,
         };
       }
+
+      const nextActorKey =
+        role === 'student'
+          ? getStudentIdentityKey(next.studentProfile)
+          : role === 'staff'
+          ? `staff:${(next.staffProfile.email || next.staffProfile.name || 'staff').trim().toLowerCase()}`
+          : role === 'college'
+          ? `college:${(next.collegeProfile.placementEmail || next.collegeProfile.name || 'college').trim().toLowerCase()}`
+          : `admin:${(cleanEmail || 'admin').toLowerCase()}`;
+
+      next.communities = prev.communities.map((g) => {
+        const keys = Array.isArray(g.memberKeys) ? g.memberKeys : [];
+        return {
+          ...g,
+          joined: keys.includes(nextActorKey),
+        };
+      });
+
       return next;
     });
 
@@ -374,15 +691,76 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateStudentProfile = (updates: Partial<StudentProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      studentProfile: { ...prev.studentProfile, ...updates },
-      notifications: pushNotification(
-        prev,
-        'Profile Updated',
-        'Your academic identity and profile details were saved.'
-      ),
-    }));
+    setState((prev) => {
+      const prevKey = getStudentIdentityKey(prev.studentProfile);
+      const nextProfile: StudentProfile = { ...prev.studentProfile, ...updates };
+      const nextKey = getStudentIdentityKey(nextProfile);
+      const nextRegistered = upsertRegisteredStudent(
+        prev.registeredStudents,
+        nextProfile,
+        prevKey
+      );
+
+      const nextProjects =
+        prevKey !== nextKey
+          ? prev.projects.map((pr) => ({
+              ...pr,
+              ownerKey: pr.ownerKey === prevKey ? nextKey : pr.ownerKey,
+              ownerEmail:
+                pr.ownerKey === prevKey ? nextProfile.email.trim() || pr.ownerEmail : pr.ownerEmail,
+              lead: pr.ownerKey === prevKey ? nextProfile.name.trim() || pr.lead : pr.lead,
+              members: pr.members.map((m) =>
+                m.memberKey === prevKey
+                  ? {
+                      ...m,
+                      memberKey: nextKey,
+                      name: nextProfile.name.trim() || m.name,
+                      email: nextProfile.email.trim() || m.email,
+                      college: nextProfile.college.trim() || m.college,
+                    }
+                  : m
+              ),
+              joinRequests: pr.joinRequests.map((req) =>
+                req.applicantKey === prevKey
+                  ? {
+                      ...req,
+                      applicantKey: nextKey,
+                      applicantName: nextProfile.name.trim() || req.applicantName,
+                      applicantEmail: nextProfile.email.trim() || req.applicantEmail,
+                      applicantCollege: nextProfile.college.trim() || req.applicantCollege,
+                    }
+                  : req
+              ),
+            }))
+          : prev.projects;
+
+      const nextEvents =
+        prevKey !== nextKey
+          ? prev.events.map((ev) => {
+              const keys = Array.isArray(ev.registeredByKeys) ? ev.registeredByKeys : [];
+              const migratedKeys = keys.map((k) => (k === prevKey ? nextKey : k));
+              return {
+                ...ev,
+                registeredByKeys: migratedKeys,
+                registered: migratedKeys.includes(nextKey),
+              };
+            })
+          : prev.events;
+
+      return {
+        ...prev,
+        studentProfile: nextProfile,
+        registeredStudents: syncStudentEventCounts(nextRegistered, nextEvents),
+        projects: nextProjects,
+        events: nextEvents,
+        activeUserEmail: nextProfile.email.trim() || prev.activeUserEmail,
+        notifications: pushNotification(
+          prev,
+          'Profile Updated',
+          'Your academic identity, email, and skills portfolio were saved.'
+        ),
+      };
+    });
     notify('Student profile updated.');
   };
 
@@ -610,11 +988,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     group: Omit<CommunityGroup, 'id' | 'membersCount' | 'joined'> & { joined?: boolean }
   ) => {
     const isJoined = group.joined ?? true;
+    const initialMemberKeys =
+      isJoined && group.ownerKey
+        ? [group.ownerKey]
+        : group.ownerKey
+        ? [group.ownerKey]
+        : [];
     const newGroup: CommunityGroup = {
       ...group,
       id: `cg-${Date.now()}`,
-      membersCount: isJoined ? 1 : 1,
+      membersCount: Math.max(1, initialMemberKeys.length),
       joined: isJoined,
+      memberKeys: initialMemberKeys,
+      joinRequests: [],
     };
     setState((prev) => ({
       ...prev,
@@ -629,10 +1015,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify(`Community "${group.name}" added.`);
   };
 
-  const deleteCommunityGroup = (id: string, requesterKey: string): boolean => {
+  const deleteCommunityGroup = (
+    id: string,
+    requesterKey: string,
+    requesterEmail?: string
+  ): boolean => {
     const target = state.communities.find((g) => g.id === id);
     if (!target) return false;
-    if (!target.ownerKey || target.ownerKey !== requesterKey) {
+    const isOwnerByKey = Boolean(target.ownerKey) && target.ownerKey === requesterKey;
+    const isOwnerByEmail =
+      Boolean(requesterEmail) &&
+      Boolean(target.ownerEmail) &&
+      target.ownerEmail?.toLowerCase() === requesterEmail?.toLowerCase();
+    if (!isOwnerByKey && !isOwnerByEmail) {
       notify('You can only delete communities that you created.');
       return false;
     }
@@ -651,24 +1046,212 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
-  const toggleJoinCommunity = (id: string) => {
-    const target = state.communities.find((g) => g.id === id);
-    const nextJoined = target ? !target.joined : true;
+  const submitCommunityJoinRequest = (
+    communityId: string,
+    applicant: {
+      applicantKey: string;
+      applicantName: string;
+      applicantEmail: string;
+      applicantCollege: string;
+    }
+  ): boolean => {
+    const target = state.communities.find((g) => g.id === communityId);
+    if (!target) return false;
+    const memberKeys = Array.isArray(target.memberKeys) ? target.memberKeys : [];
+    const requests = Array.isArray(target.joinRequests) ? target.joinRequests : [];
+    const isAlreadyMember = memberKeys.includes(applicant.applicantKey) || target.joined;
+    if (isAlreadyMember) {
+      notify(`You are already a member of "${target.name}".`);
+      return false;
+    }
+    if (
+      requests.some(
+        (r) =>
+          r.status === 'Pending' &&
+          (r.applicantKey === applicant.applicantKey ||
+            (Boolean(applicant.applicantEmail) &&
+              r.applicantEmail.toLowerCase() === applicant.applicantEmail.toLowerCase()))
+      )
+    ) {
+      notify(`Your join request for "${target.name}" is already pending creator approval.`);
+      return false;
+    }
+
+    const newReq: CommunityJoinRequest = {
+      id: `cjr-${Date.now()}`,
+      applicantKey: applicant.applicantKey,
+      applicantName: applicant.applicantName,
+      applicantEmail: applicant.applicantEmail,
+      applicantCollege: applicant.applicantCollege,
+      status: 'Pending',
+      createdAt: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    };
+
     setState((prev) => ({
       ...prev,
       communities: prev.communities.map((g) =>
-        g.id === id
-          ? {
-              ...g,
-              joined: !g.joined,
-              membersCount: g.joined ? Math.max(0, g.membersCount - 1) : g.membersCount + 1,
-            }
+        g.id === communityId
+          ? { ...g, joinRequests: [newReq, ...(g.joinRequests ?? [])] }
           : g
       ),
+      activityLogs: appendActivity(prev, `Requested to join community "${target.name}"`),
+      notifications: pushNotification(
+        prev,
+        'Community Join Request',
+        `${applicant.applicantName} (${applicant.applicantEmail || 'No email'}) asked to join "${target.name}".`
+      ),
     }));
-    if (target) {
-      notify(nextJoined ? `Joined "${target.name}".` : `Left "${target.name}".`);
+    notify(`Join request sent to the creator of "${target.name}".`);
+    return true;
+  };
+
+  const reviewCommunityJoinRequest = (
+    communityId: string,
+    requestId: string,
+    decision: 'Accepted' | 'Rejected',
+    requesterKey: string,
+    requesterEmail?: string
+  ): boolean => {
+    const target = state.communities.find((g) => g.id === communityId);
+    if (!target) return false;
+    const isOwnerByKey = Boolean(target.ownerKey) && target.ownerKey === requesterKey;
+    const isOwnerByEmail =
+      Boolean(requesterEmail) &&
+      Boolean(target.ownerEmail) &&
+      target.ownerEmail?.toLowerCase() === requesterEmail?.toLowerCase();
+    if (!isOwnerByKey && !isOwnerByEmail) {
+      notify('Only the community creator can accept or reject join requests.');
+      return false;
     }
+    const req = (target.joinRequests ?? []).find((r) => r.id === requestId);
+    if (!req) return false;
+
+    const currentActiveKey =
+      activeRole === 'student'
+        ? getStudentIdentityKey(state.studentProfile)
+        : requesterKey;
+
+    setState((prev) => ({
+      ...prev,
+      communities: prev.communities.map((g) => {
+        if (g.id !== communityId) return g;
+        const nextRequests = (g.joinRequests ?? []).map((item) =>
+          item.id === requestId ? { ...item, status: decision } : item
+        );
+        const existingMembers = Array.isArray(g.memberKeys) ? g.memberKeys : [];
+        let nextMembers = existingMembers;
+        let nextCount = g.membersCount;
+        if (decision === 'Accepted' && !existingMembers.includes(req.applicantKey)) {
+          nextMembers = [...existingMembers, req.applicantKey];
+          nextCount = Math.max(g.membersCount + 1, nextMembers.length);
+        }
+        return {
+          ...g,
+          joinRequests: nextRequests,
+          memberKeys: nextMembers,
+          membersCount: nextCount,
+          joined: nextMembers.includes(currentActiveKey) || g.joined,
+        };
+      }),
+      activityLogs: appendActivity(
+        prev,
+        `${decision} ${req.applicantName} to join community "${target.name}"`
+      ),
+      notifications: pushNotification(
+        prev,
+        `Community Request ${decision}`,
+        `${req.applicantName} (${req.applicantEmail || 'No email'}) was ${decision.toLowerCase()} for "${target.name}".`
+      ),
+    }));
+
+    notify(
+      decision === 'Accepted'
+        ? `Accepted ${req.applicantName} into "${target.name}".`
+        : `Declined ${req.applicantName}'s request for "${target.name}".`
+    );
+    return true;
+  };
+
+  const toggleJoinCommunity = (id: string, userKey?: string) => {
+    const target = state.communities.find((g) => g.id === id);
+    if (!target) return;
+    const actorKey = userKey || getStudentIdentityKey(state.studentProfile);
+    const memberKeys = Array.isArray(target.memberKeys) ? target.memberKeys : [];
+    const isCurrentlyMember = target.joined || memberKeys.includes(actorKey);
+
+    if (isCurrentlyMember) {
+      setState((prev) => ({
+        ...prev,
+        communities: prev.communities.map((g) => {
+          if (g.id !== id) return g;
+          const nextKeys = (g.memberKeys ?? []).filter((k) => k !== actorKey);
+          return {
+            ...g,
+            joined: false,
+            memberKeys: nextKeys,
+            membersCount: Math.max(0, g.membersCount - 1),
+          };
+        }),
+      }));
+      notify(`Left "${target.name}".`);
+      return;
+    }
+
+    const activeEmail =
+      activeRole === 'student'
+        ? state.studentProfile.email.trim()
+        : activeRole === 'staff'
+        ? state.staffProfile.email.trim()
+        : activeRole === 'college'
+        ? state.collegeProfile.placementEmail.trim()
+        : state.activeUserEmail?.trim() || '';
+    const activeName =
+      activeRole === 'staff'
+        ? state.staffProfile.name.trim() || 'Faculty Member'
+        : activeRole === 'college'
+        ? state.collegeProfile.name.trim() || 'College Admin'
+        : state.studentProfile.name.trim() || 'Student Member';
+    const activeCollege =
+      activeRole === 'staff'
+        ? state.staffProfile.college.trim() || 'Campus Faculty'
+        : activeRole === 'college'
+        ? state.collegeProfile.name.trim() || 'Verified Institution'
+        : state.studentProfile.college.trim() || 'Campus Network';
+
+    const isCreator =
+      target.ownerKey === actorKey ||
+      (Boolean(activeEmail) &&
+        Boolean(target.ownerEmail) &&
+        target.ownerEmail?.toLowerCase() === activeEmail.toLowerCase());
+
+    if (isCreator) {
+      setState((prev) => ({
+        ...prev,
+        communities: prev.communities.map((g) =>
+          g.id === id
+            ? {
+                ...g,
+                joined: true,
+                memberKeys: Array.from(new Set([...(g.memberKeys ?? []), actorKey])),
+                membersCount: Math.max(1, g.membersCount + 1),
+              }
+            : g
+        ),
+      }));
+      notify(`Joined "${target.name}".`);
+      return;
+    }
+
+    submitCommunityJoinRequest(id, {
+      applicantKey: actorKey,
+      applicantName: activeName,
+      applicantEmail: activeEmail,
+      applicantCollege: activeCollege,
+    });
   };
 
   const toggleJoinProject = (id: string) => {
@@ -681,49 +1264,353 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify('Project collaboration status updated.');
   };
 
-  const addProjectListing = (project: Omit<ProjectListing, 'id' | 'joined'>) => {
+  const addProjectListing = (project: {
+    title: string;
+    lead: string;
+    ownerKey: string;
+    ownerEmail: string;
+    college: string;
+    domain: string;
+    lookingFor: string[];
+    techStack: string[];
+    timeline: string;
+    maxMembers: number;
+    description: string;
+  }) => {
+    const today = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const safeMax = Math.max(1, project.maxMembers || 4);
     const newProj: ProjectListing = {
       ...project,
       id: `pr-${Date.now()}`,
+      maxMembers: safeMax,
+      teamSize: `1 / ${safeMax} members`,
+      status: 'Active',
+      members: [
+        {
+          memberKey: project.ownerKey,
+          name: project.lead,
+          email: project.ownerEmail,
+          college: project.college,
+          role: 'Project Lead',
+          joinedAt: today,
+        },
+      ],
+      joinRequests: [],
+      createdAt: today,
       joined: true,
     };
     setState((prev) => ({
       ...prev,
       projects: [newProj, ...prev.projects],
-      activityLogs: appendActivity(prev, `Published project "${project.title}"`),
+      activityLogs: appendActivity(prev, `Created project "${project.title}"`),
       notifications: pushNotification(
         prev,
-        'Project Idea Published',
-        `Your project "${project.title}" is now visible to intercollege teammates.`
+        'Project Created',
+        `Your project "${project.title}" is now open for team requests.`
       ),
     }));
-    notify(`Published project "${project.title}"`);
+    notify(`Created project "${project.title}"`);
+  };
+
+  const updateProjectListing = (
+    id: string,
+    updates: {
+      title: string;
+      domain: string;
+      lookingFor: string[];
+      techStack: string[];
+      description: string;
+      timeline: string;
+      maxMembers: number;
+    },
+    requesterKey: string
+  ): boolean => {
+    const target = state.projects.find((p) => p.id === id);
+    if (!target) return false;
+    if (target.ownerKey !== requesterKey) {
+      notify('Only the project creator can update this project.');
+      return false;
+    }
+    const minAllowed = Math.max(1, target.members.length);
+    if (updates.maxMembers < minAllowed) {
+      notify(`Team size cannot be less than current members (${minAllowed}).`);
+      return false;
+    }
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((pr) =>
+        pr.id === id
+          ? {
+              ...pr,
+              ...updates,
+              teamSize: `${pr.members.length} / ${updates.maxMembers} members`,
+            }
+          : pr
+      ),
+      activityLogs: appendActivity(prev, `Updated project "${updates.title}"`),
+      notifications: pushNotification(
+        prev,
+        'Project Updated',
+        `Updated details for "${updates.title}".`
+      ),
+    }));
+    notify(`Updated "${updates.title}"`);
+    return true;
+  };
+
+  const deleteProjectListing = (id: string, requesterKey: string): boolean => {
+    const target = state.projects.find((p) => p.id === id);
+    if (!target) return false;
+    if (target.ownerKey !== requesterKey) {
+      notify('Only the project creator can delete this project.');
+      return false;
+    }
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.filter((pr) => pr.id !== id),
+      activityLogs: appendActivity(prev, `Deleted project "${target.title}"`),
+      notifications: pushNotification(
+        prev,
+        'Project Deleted',
+        `Permanently deleted "${target.title}".`
+      ),
+    }));
+    notify(`Deleted project "${target.title}"`);
+    return true;
+  };
+
+  const markProjectCompleted = (id: string, requesterKey: string): boolean => {
+    const target = state.projects.find((p) => p.id === id);
+    if (!target) return false;
+    if (target.ownerKey !== requesterKey) {
+      notify('Only the project creator can mark this project as completed.');
+      return false;
+    }
+    if (target.status === 'Completed') return true;
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((pr) =>
+        pr.id === id ? { ...pr, status: 'Completed' } : pr
+      ),
+      activityLogs: appendActivity(prev, `Marked project "${target.title}" as Completed`),
+      notifications: pushNotification(
+        prev,
+        'Project Completed',
+        `"${target.title}" was marked as Completed.`
+      ),
+    }));
+    notify(`Marked "${target.title}" as Completed.`);
+    return true;
+  };
+
+  const submitProjectJoinRequest = (
+    projectId: string,
+    request: {
+      applicantKey: string;
+      applicantName: string;
+      applicantEmail: string;
+      applicantCollege: string;
+      message: string;
+      relevantSkills: string;
+      reason: string;
+    }
+  ): boolean => {
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return false;
+    if (target.ownerKey === request.applicantKey) {
+      notify('You are the owner of this project.');
+      return false;
+    }
+    if (target.status === 'Completed') {
+      notify('This project is already marked as Completed.');
+      return false;
+    }
+    if (target.members.some((m) => m.memberKey === request.applicantKey)) {
+      notify('You are already a member of this project.');
+      return false;
+    }
+    if (
+      target.joinRequests.some(
+        (r) => r.applicantKey === request.applicantKey && r.status === 'Pending'
+      )
+    ) {
+      notify('You already have a pending join request for this project.');
+      return false;
+    }
+    if (target.members.length >= target.maxMembers) {
+      notify('This project team is currently full.');
+      return false;
+    }
+
+    const newReq: ProjectJoinRequest = {
+      id: `pjr-${Date.now()}`,
+      applicantKey: request.applicantKey,
+      applicantName: request.applicantName,
+      applicantEmail: request.applicantEmail,
+      applicantCollege: request.applicantCollege,
+      message: request.message,
+      relevantSkills: request.relevantSkills,
+      reason: request.reason,
+      status: 'Pending',
+      createdAt: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((pr) =>
+        pr.id === projectId ? { ...pr, joinRequests: [newReq, ...pr.joinRequests] } : pr
+      ),
+      activityLogs: appendActivity(
+        prev,
+        `Requested to join project "${target.title}"`
+      ),
+      notifications: pushNotification(
+        prev,
+        'Join Request Sent',
+        `${request.applicantName} (${request.applicantEmail || 'No email'}) requested to join "${target.title}".`
+      ),
+    }));
+    notify(`Join request submitted for "${target.title}".`);
+    return true;
+  };
+
+  const reviewProjectJoinRequest = (
+    projectId: string,
+    requestId: string,
+    decision: 'Accepted' | 'Rejected',
+    requesterKey: string
+  ): boolean => {
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return false;
+    if (target.ownerKey !== requesterKey) {
+      notify('Only the project creator can accept or reject join requests.');
+      return false;
+    }
+    const req = target.joinRequests.find((r) => r.id === requestId);
+    if (!req) return false;
+
+    if (decision === 'Accepted' && target.members.length >= target.maxMembers) {
+      notify(
+        `Team is full (${target.members.length}/${target.maxMembers}). Increase No. of Team Members in Update Project first.`
+      );
+      return false;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((pr) => {
+        if (pr.id !== projectId) return pr;
+        const updatedRequests = pr.joinRequests.map((item) =>
+          item.id === requestId ? { ...item, status: decision } : item
+        );
+        let updatedMembers = pr.members;
+        if (
+          decision === 'Accepted' &&
+          !pr.members.some((m) => m.memberKey === req.applicantKey)
+        ) {
+          updatedMembers = [
+            ...pr.members,
+            {
+              memberKey: req.applicantKey,
+              name: req.applicantName,
+              email: req.applicantEmail,
+              college: req.applicantCollege,
+              role: 'Team Member',
+              joinedAt: new Date().toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              }),
+            },
+          ];
+        }
+        return {
+          ...pr,
+          joinRequests: updatedRequests,
+          members: updatedMembers,
+          teamSize: `${updatedMembers.length} / ${pr.maxMembers} members`,
+        };
+      }),
+      activityLogs: appendActivity(
+        prev,
+        `${decision} join request from ${req.applicantName} for "${target.title}"`
+      ),
+      notifications: pushNotification(
+        prev,
+        `Join Request ${decision}`,
+        `${req.applicantName} (${req.applicantEmail || 'No email'}) was ${decision.toLowerCase()} for "${target.title}".`
+      ),
+    }));
+    notify(
+      decision === 'Accepted'
+        ? `${req.applicantName} is now a team member!`
+        : `Declined join request from ${req.applicantName}.`
+    );
+    return true;
   };
 
   const toggleRegisterEvent = (id: string) => {
     const ev = state.events.find((item) => item.id === id);
-    const nextRegistered = ev ? !ev.registered : true;
-    setState((prev) => ({
-      ...prev,
-      events: prev.events.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              registered: !item.registered,
-              registrations: item.registered
-                ? Math.max(0, item.registrations - 1)
-                : item.registrations + 1,
-            }
-          : item
-      ),
-      notifications: ev
-        ? pushNotification(
-            prev,
-            nextRegistered ? 'Event Registered' : 'Event Registration Cancelled',
-            `${nextRegistered ? 'Registered for' : 'Cancelled registration for'} "${ev.title}".`
-          )
-        : prev.notifications,
-    }));
+    const activeKey = getStudentIdentityKey(state.studentProfile);
+    const existingKeys = ev
+      ? Array.isArray(ev.registeredByKeys)
+        ? ev.registeredByKeys
+        : ev.registered
+        ? [activeKey]
+        : []
+      : [];
+    const wasRegistered = ev
+      ? existingKeys.includes(activeKey) || Boolean(ev.registered)
+      : false;
+    const nextRegistered = !wasRegistered;
+
+    setState((prev) => {
+      const studentKey = getStudentIdentityKey(prev.studentProfile);
+      const nextEvents = prev.events.map((item) => {
+        if (item.id !== id) return item;
+        const prevKeys = Array.isArray(item.registeredByKeys)
+          ? item.registeredByKeys
+          : item.registered
+          ? [studentKey]
+          : [];
+        const isAlreadyJoined = prevKeys.includes(studentKey) || Boolean(item.registered);
+        const nextKeys = isAlreadyJoined
+          ? prevKeys.filter((k) => k !== studentKey)
+          : Array.from(new Set([...prevKeys, studentKey]));
+        return {
+          ...item,
+          registered: !isAlreadyJoined,
+          registeredByKeys: nextKeys,
+          registrations: isAlreadyJoined
+            ? Math.max(0, item.registrations - 1)
+            : item.registrations + 1,
+        };
+      });
+      const syncedStudents = syncStudentEventCounts(
+        upsertRegisteredStudent(prev.registeredStudents, prev.studentProfile),
+        nextEvents
+      );
+      return {
+        ...prev,
+        events: nextEvents,
+        registeredStudents: syncedStudents,
+        notifications: ev
+          ? pushNotification(
+              prev,
+              nextRegistered ? 'Event Registered' : 'Event Registration Cancelled',
+              `${nextRegistered ? 'Registered for' : 'Cancelled registration for'} "${ev.title}".`
+            )
+          : prev.notifications,
+      };
+    });
     notify('Event registration updated.');
   };
 
@@ -820,6 +1707,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...ev,
       id: `ev-${Date.now()}`,
       registrations: 0,
+      registered: false,
+      registeredByKeys: [],
     };
     setState((prev) => ({
       ...prev,
@@ -955,8 +1844,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createCommunityGroup,
         deleteCommunityGroup,
         toggleJoinCommunity,
+        submitCommunityJoinRequest,
+        reviewCommunityJoinRequest,
         toggleJoinProject,
         addProjectListing,
+        updateProjectListing,
+        deleteProjectListing,
+        markProjectCompleted,
+        submitProjectJoinRequest,
+        reviewProjectJoinRequest,
         toggleRegisterEvent,
         addPlacementOpportunity,
         applyPlacement,

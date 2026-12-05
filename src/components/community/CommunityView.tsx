@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
+  Clock,
   Hash,
   Heart,
+  Inbox,
   LogOut,
   Mail,
   MessageSquare,
@@ -14,9 +17,10 @@ import {
   UserPlus,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { CommunityPost } from '../../types/univexa';
+import { CommunityGroup, CommunityPost } from '../../types/univexa';
 
 interface CommunityViewProps {
   explorerMode?: boolean;
@@ -38,6 +42,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
     shareCommunityPost,
     addCommentToPost,
     toggleJoinCommunity,
+    submitCommunityJoinRequest,
+    reviewCommunityJoinRequest,
     navigateTo,
     notify,
   } = useAppState();
@@ -71,6 +77,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const [newTags, setNewTags] = useState('');
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
 
   const [communityModalMode, setCommunityModalMode] = useState<'create' | 'add-other' | null>(null);
   const [groupForm, setGroupForm] = useState({
@@ -113,6 +120,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const currentUserKey = `${activeRole || 'user'}:${
     loggedInEmail.toLowerCase() || authorName.toLowerCase()
   }`;
+
+  const isCreatorOf = (group: CommunityGroup) =>
+    (Boolean(group.ownerKey) && group.ownerKey === currentUserKey) ||
+    (Boolean(loggedInEmail) &&
+      Boolean(group.ownerEmail) &&
+      group.ownerEmail?.toLowerCase() === loggedInEmail.toLowerCase());
+
+  const isMemberOf = (group: CommunityGroup) =>
+    isCreatorOf(group) ||
+    (Array.isArray(group.memberKeys) ? group.memberKeys.includes(currentUserKey) : group.joined);
+
+  const getMyPendingRequest = (group: CommunityGroup) =>
+    (group.joinRequests ?? []).find(
+      (r) =>
+        r.status === 'Pending' &&
+        (r.applicantKey === currentUserKey ||
+          (Boolean(loggedInEmail) &&
+            Boolean(r.applicantEmail) &&
+            r.applicantEmail.toLowerCase() === loggedInEmail.toLowerCase()))
+    );
+
+  const handleAskToJoin = (group: CommunityGroup) => {
+    if (!activeRole) {
+      notify('Please sign in first to ask to join a community.');
+      navigateTo('login-select');
+      return;
+    }
+    submitCommunityJoinRequest(group.id, {
+      applicantKey: currentUserKey,
+      applicantName: authorName,
+      applicantEmail: loggedInEmail,
+      applicantCollege: authorCollege,
+    });
+  };
 
   const selectedCommunity = useMemo(
     () => communities.find((c) => c.id === selectedCommunityId) ?? null,
@@ -173,8 +214,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
     e.preventDefault();
     if (!problemText.trim()) return;
 
-    if (selectedCommunity && !selectedCommunity.joined) {
-      notify(`Join "${selectedCommunity.name}" first to share a post inside it.`);
+    if (selectedCommunity && !isMemberOf(selectedCommunity)) {
+      notify(`Wait for creator acceptance in "${selectedCommunity.name}" before posting.`);
       return;
     }
 
@@ -239,8 +280,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const handleAddComment = (postId: string) => {
-    if (selectedCommunity && !selectedCommunity.joined) {
-      notify(`Join "${selectedCommunity.name}" to reply to problems.`);
+    if (selectedCommunity && !isMemberOf(selectedCommunity)) {
+      notify(`Wait for creator acceptance in "${selectedCommunity.name}" to reply.`);
       return;
     }
     const text = (commentDrafts[postId] || '').trim();
@@ -251,7 +292,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const handleLike = (postId: string) => {
-    if (selectedCommunity && !selectedCommunity.joined) {
+    if (selectedCommunity && !isMemberOf(selectedCommunity)) {
       notify(`Join "${selectedCommunity.name}" to like posts.`);
       return;
     }
@@ -470,33 +511,40 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => toggleJoinCommunity(selectedCommunity.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      selectedCommunity.joined
-                        ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                        : 'bg-blue-600 text-white hover:bg-blue-700'
-                    }`}
-                  >
-                    {selectedCommunity.joined ? (
-                      <>
-                        <LogOut className="h-3.5 w-3.5" />
-                        Leave Community
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Join Community
-                      </>
-                    )}
-                  </button>
+                  {isMemberOf(selectedCommunity) ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleJoinCommunity(selectedCommunity.id, currentUserKey)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Leave Community
+                    </button>
+                  ) : getMyPendingRequest(selectedCommunity) ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 whitespace-nowrap">
+                      <Clock className="h-3.5 w-3.5" />
+                      Request Pending
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAskToJoin(selectedCommunity)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Ask to Join
+                    </button>
+                  )}
 
-                  {selectedCommunity.ownerKey === currentUserKey && (
+                  {isCreatorOf(selectedCommunity) && (
                     <button
                       type="button"
                       onClick={() => {
-                        const deleted = deleteCommunityGroup(selectedCommunity.id, currentUserKey);
+                        const deleted = deleteCommunityGroup(
+                          selectedCommunity.id,
+                          currentUserKey,
+                          loggedInEmail
+                        );
                         if (deleted) {
                           setSelectedCommunityId(null);
                         }
@@ -919,7 +967,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
               ) : (
                 filteredCommunities.map((group) => {
                   const isSelected = selectedCommunityId === group.id;
-                  const isCreator = group.ownerKey === currentUserKey;
+                  const isCreator = isCreatorOf(group);
+                  const isMember = isMemberOf(group);
+                  const myPending = getMyPendingRequest(group);
+                  const requests = group.joinRequests ?? [];
+                  const pendingRequests = requests.filter((r) => r.status === 'Pending');
+                  const showRequestsDrawer =
+                    isCreator && (expandedRequests[group.id] ?? pendingRequests.length > 0);
                   const postCount = communityPosts.filter((p) => p.communityId === group.id).length;
 
                   return (
@@ -935,9 +989,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                           onClick={() => setSelectedCommunityId(group.id)}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <h3 className="text-sm font-semibold text-slate-900 truncate hover:text-blue-700">
-                            {group.name}
-                          </h3>
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-sm font-semibold text-slate-900 truncate hover:text-blue-700">
+                              {group.name}
+                            </h3>
+                            {isCreator && (
+                              <span className="shrink-0 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                Creator
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-500 tabular-nums">
                             {group.category} · {group.membersCount} members · {postCount} posts
                           </p>
@@ -952,35 +1013,168 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                         </button>
 
                         <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => toggleJoinCommunity(group.id)}
-                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                              group.joined
-                                ? 'border border-slate-200 bg-white text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                                : 'bg-blue-600 text-white hover:bg-blue-700'
-                            }`}
-                          >
-                            {group.joined ? 'Leave' : 'Join'}
-                          </button>
-                          {isCreator && (
+                          {isMember ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                const deleted = deleteCommunityGroup(group.id, currentUserKey);
-                                if (deleted && isSelected) {
-                                  setSelectedCommunityId(null);
-                                }
-                              }}
-                              aria-label={`Delete ${group.name}`}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                              onClick={() => toggleJoinCommunity(group.id, currentUserKey)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors whitespace-nowrap"
                             >
-                              <Trash2 className="h-3 w-3" />
-                              Delete
+                              Leave
                             </button>
+                          ) : myPending ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 whitespace-nowrap">
+                              <Clock className="h-3 w-3" />
+                              Pending
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleAskToJoin(group)}
+                              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                            >
+                              Ask to Join
+                            </button>
+                          )}
+
+                          {isCreator && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedRequests((prev) => ({
+                                    ...prev,
+                                    [group.id]: !(prev[group.id] ?? pendingRequests.length > 0),
+                                  }))
+                                }
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                  pendingRequests.length > 0
+                                    ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                    : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <Inbox className="h-3 w-3" />
+                                Requests ({pendingRequests.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const deleted = deleteCommunityGroup(
+                                    group.id,
+                                    currentUserKey,
+                                    loggedInEmail
+                                  );
+                                  if (deleted && isSelected) {
+                                    setSelectedCommunityId(null);
+                                  }
+                                }}
+                                aria-label={`Delete ${group.name}`}
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Delete
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
+
+                      {/* Creator-Only Student Join Requests Management */}
+                      {showRequestsDrawer && (
+                        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/90 p-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-bold text-slate-900">
+                              Student Join Requests ({pendingRequests.length} Pending)
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRequests((prev) => ({ ...prev, [group.id]: false }))
+                              }
+                              className="text-[11px] font-medium text-slate-500 hover:text-slate-900"
+                            >
+                              Hide
+                            </button>
+                          </div>
+
+                          {requests.length === 0 ? (
+                            <p className="py-2 text-center text-[11px] text-slate-500">
+                              No join requests yet.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {requests.map((req) => (
+                                <div
+                                  key={req.id}
+                                  className="rounded-md border border-slate-200 bg-white p-2.5 space-y-1.5"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-slate-950 truncate">
+                                        {req.applicantName}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 truncate">
+                                        {req.applicantCollege}
+                                      </p>
+                                      <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 truncate">
+                                        <Mail className="h-3 w-3 shrink-0" />
+                                        {req.applicantEmail || 'Email not provided'}
+                                      </p>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        req.status === 'Accepted'
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : req.status === 'Rejected'
+                                          ? 'bg-rose-50 text-rose-700'
+                                          : 'bg-amber-50 text-amber-800'
+                                      }`}
+                                    >
+                                      {req.status}
+                                    </span>
+                                  </div>
+
+                                  {req.status === 'Pending' && (
+                                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          reviewCommunityJoinRequest(
+                                            group.id,
+                                            req.id,
+                                            'Rejected',
+                                            currentUserKey,
+                                            loggedInEmail
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                                      >
+                                        <XCircle className="h-3 w-3" />
+                                        Reject
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          reviewCommunityJoinRequest(
+                                            group.id,
+                                            req.id,
+                                            'Accepted',
+                                            currentUserKey,
+                                            loggedInEmail
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                      >
+                                        <Check className="h-3 w-3" />
+                                        Accept
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })

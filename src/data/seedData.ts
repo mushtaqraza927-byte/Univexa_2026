@@ -13,6 +13,7 @@ import {
   PlatformSettings,
   PlatformUserRecord,
   ProjectListing,
+  RegisteredStudentRecord,
   ReportedItem,
   StaffProfile,
   StudentProfile,
@@ -48,6 +49,8 @@ export const INITIAL_COMMUNITY_POSTS: CommunityPost[] = [];
 export const INITIAL_COMMUNITIES: CommunityGroup[] = [];
 
 export const INITIAL_PROJECTS: ProjectListing[] = [];
+
+export const INITIAL_REGISTERED_STUDENTS: RegisteredStudentRecord[] = [];
 
 export const INITIAL_EVENTS: EventHackathon[] = [];
 

@@ -8,17 +8,17 @@ import {
   Compass,
   FolderKanban,
   Home,
-  Plus,
   Trash2,
   User,
   Users,
 } from 'lucide-react';
-import { useAppState } from '../../context/AppStateContext';
+import { getStudentIdentityKey, useAppState } from '../../context/AppStateContext';
 import { SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { CommunityView } from '../community/CommunityView';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
+import { ProjectsTeamsSection } from '../projects/ProjectsTeamsSection';
 
 const STUDENT_NAV: NavItem[] = [
   { id: 'overview', label: 'Home', Icon: Home },
@@ -42,8 +42,6 @@ export const StudentDashboard: React.FC = () => {
     setActiveDashboardTab,
     updateStudentProfile,
     toggleJoinCommunity,
-    toggleJoinProject,
-    addProjectListing,
     toggleRegisterEvent,
     applyPlacement,
     notify,
@@ -58,6 +56,7 @@ export const StudentDashboard: React.FC = () => {
 
   const [profileDraft, setProfileDraft] = useState({
     name: studentProfile.name,
+    email: studentProfile.email,
     rollNo: studentProfile.rollNo,
     college: studentProfile.college,
     branch: studentProfile.branch,
@@ -70,6 +69,7 @@ export const StudentDashboard: React.FC = () => {
   useEffect(() => {
     setProfileDraft({
       name: studentProfile.name,
+      email: studentProfile.email,
       rollNo: studentProfile.rollNo,
       college: studentProfile.college,
       branch: studentProfile.branch,
@@ -80,6 +80,7 @@ export const StudentDashboard: React.FC = () => {
     });
   }, [
     studentProfile.name,
+    studentProfile.email,
     studentProfile.rollNo,
     studentProfile.college,
     studentProfile.branch,
@@ -89,25 +90,12 @@ export const StudentDashboard: React.FC = () => {
     studentProfile.bio,
   ]);
 
-  const [showNewProject, setShowNewProject] = useState(false);
-  const [projForm, setProjForm] = useState({
-    title: '',
-    domain: '',
-    lookingFor: '',
-    techStack: '',
-    description: '',
-  });
-
   const [oppTab, setOppTab] = useState<'events' | 'placements'>('events');
 
   const displayName = studentProfile.name.trim() || 'Student';
   const firstName = studentProfile.name.trim().split(/\s+/)[0] || '';
   const displayCollege = studentProfile.college.trim() || 'Univexa Campus';
-  const studentOwnerKey = `student:${
-    studentProfile.email.trim().toLowerCase() ||
-    studentProfile.rollNo.trim().toLowerCase() ||
-    displayName.toLowerCase()
-  }`;
+  const studentOwnerKey = getStudentIdentityKey(studentProfile);
 
   const filteredEvents = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -119,18 +107,6 @@ export const StudentDashboard: React.FC = () => {
         ev.type.toLowerCase().includes(q)
     );
   }, [events, globalSearch]);
-
-  const filteredProjects = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
-    return projects.filter(
-      (pr) =>
-        !q ||
-        pr.title.toLowerCase().includes(q) ||
-        pr.domain.toLowerCase().includes(q) ||
-        pr.college.toLowerCase().includes(q) ||
-        pr.techStack.some((t) => t.toLowerCase().includes(q))
-    );
-  }, [projects, globalSearch]);
 
   const filteredPlacements = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -245,6 +221,7 @@ export const StudentDashboard: React.FC = () => {
     e.preventDefault();
     updateStudentProfile({
       name: profileDraft.name.trim(),
+      email: profileDraft.email.trim(),
       rollNo: profileDraft.rollNo.trim().toUpperCase(),
       college: profileDraft.college.trim(),
       branch: profileDraft.branch.trim(),
@@ -285,29 +262,6 @@ export const StudentDashboard: React.FC = () => {
     });
     setNewGoalTitle('');
     setNewGoalCompany('');
-  };
-
-  const handleCreateProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!projForm.title.trim()) return;
-    addProjectListing({
-      title: projForm.title.trim(),
-      lead: displayName,
-      college: displayCollege,
-      domain: projForm.domain.trim() || 'Software Project',
-      lookingFor: projForm.lookingFor.split(',').map((s) => s.trim()).filter(Boolean),
-      techStack: projForm.techStack.split(',').map((s) => s.trim()).filter(Boolean),
-      teamSize: '1 / 4 members',
-      description: projForm.description.trim() || 'Open intercollege collaboration build.',
-    });
-    setProjForm({
-      title: '',
-      domain: '',
-      lookingFor: '',
-      techStack: '',
-      description: '',
-    });
-    setShowNewProject(false);
   };
 
   const academicSummary = [
@@ -511,27 +465,52 @@ export const StudentDashboard: React.FC = () => {
                     </button>
                   </div>
                 ) : (
-                  communities.slice(0, 3).map((group) => (
-                    <div key={group.id} className="flex items-center justify-between gap-3 py-3.5">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
-                        <p className="text-xs text-slate-500 tabular-nums">
-                          {group.membersCount.toLocaleString()} members · {group.category}
-                        </p>
+                  communities.slice(0, 3).map((group) => {
+                    const isMember =
+                      group.joined ||
+                      (Array.isArray(group.memberKeys) &&
+                        group.memberKeys.includes(studentOwnerKey));
+                    const isPending = (group.joinRequests ?? []).some(
+                      (r) =>
+                        r.status === 'Pending' &&
+                        (r.applicantKey === studentOwnerKey ||
+                          (Boolean(studentProfile.email.trim()) &&
+                            r.applicantEmail.toLowerCase() ===
+                              studentProfile.email.trim().toLowerCase()))
+                    );
+
+                    return (
+                      <div key={group.id} className="flex items-center justify-between gap-3 py-3.5">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900 truncate">{group.name}</h3>
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            {group.membersCount.toLocaleString()} members · {group.category}
+                          </p>
+                        </div>
+                        {isMember ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleJoinCommunity(group.id, studentOwnerKey)}
+                            className="shrink-0 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors"
+                          >
+                            Joined
+                          </button>
+                        ) : isPending ? (
+                          <span className="shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                            Pending
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => toggleJoinCommunity(group.id, studentOwnerKey)}
+                            className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors"
+                          >
+                            Ask to Join
+                          </button>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleJoinCommunity(group.id)}
-                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          group.joined
-                            ? 'border border-slate-200 bg-slate-100 text-slate-700'
-                            : 'bg-slate-900 text-white hover:bg-slate-800'
-                        }`}
-                      >
-                        {group.joined ? 'Joined' : 'Join'}
-                      </button>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -587,6 +566,16 @@ export const StudentDashboard: React.FC = () => {
                   value={profileDraft.name}
                   onChange={(e) => setProfileDraft((p) => ({ ...p, name: e.target.value }))}
                   placeholder="Enter your full name"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                <input
+                  type="email"
+                  value={profileDraft.email}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="Enter your student email"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -834,153 +823,9 @@ export const StudentDashboard: React.FC = () => {
       {/* 4. COMMUNITY */}
       {activeDashboardTab === 'community' && <CommunityView />}
 
-      {/* 5. PROJECTS & FIND TEAMMATES */}
+      {/* 5. PROJECTS & TEAMS */}
       {activeDashboardTab === 'projects' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5">
-            <div>
-              <h1 className="font-display text-lg font-bold text-slate-950">
-                Intercollege Projects &amp; Team Finder
-              </h1>
-              <p className="text-xs text-slate-500">
-                Collaborate with peers across campuses on hackathons, SaaS builds, and research.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowNewProject((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Post Project Idea
-            </button>
-          </div>
-
-          {showNewProject && (
-            <form
-              onSubmit={handleCreateProject}
-              className="rounded-xl border border-blue-200 bg-white p-5 space-y-3"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={projForm.title}
-                  onChange={(e) => setProjForm((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="Project Title"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={projForm.domain}
-                  onChange={(e) => setProjForm((p) => ({ ...p, domain: e.target.value }))}
-                  placeholder="Domain (e.g. AI / EdTech / FinTech)"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={projForm.lookingFor}
-                  onChange={(e) => setProjForm((p) => ({ ...p, lookingFor: e.target.value }))}
-                  placeholder="Looking for roles (comma separated)"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={projForm.techStack}
-                  onChange={(e) => setProjForm((p) => ({ ...p, techStack: e.target.value }))}
-                  placeholder="Tech stack (comma separated)"
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-              <textarea
-                rows={2}
-                value={projForm.description}
-                onChange={(e) => setProjForm((p) => ({ ...p, description: e.target.value }))}
-                placeholder="Describe what you are building and hackathon/goal timeline..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewProject(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  Publish Project
-                </button>
-              </div>
-            </form>
-          )}
-
-          {filteredProjects.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">
-                {projects.length === 0 ? 'No project ideas posted yet' : 'No matching projects found'}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Publish a project idea to recruit developers, designers, and researchers across campuses.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowNewProject(true)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Post Project Idea
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredProjects.map((proj) => (
-                <div
-                  key={proj.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">
-                      {proj.domain} · {proj.college} · {proj.teamSize}
-                    </p>
-                    <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                      {proj.title}
-                    </h3>
-                    <p className="mt-2 text-xs text-slate-600 leading-relaxed">{proj.description}</p>
-
-                    <div className="mt-4 space-y-1.5 text-xs">
-                      <p className="text-slate-700">
-                        <span className="font-semibold">Looking for:</span>{' '}
-                        {proj.lookingFor.join(', ') || 'Collaborators'}
-                      </p>
-                      <p className="text-slate-500">
-                        <span className="font-semibold text-slate-700">Stack:</span>{' '}
-                        {proj.techStack.join(' · ') || 'Open'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
-                    <span className="text-xs text-slate-500">Lead: {proj.lead}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleJoinProject(proj.id)}
-                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        proj.joined
-                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
-                      }`}
-                    >
-                      {proj.joined ? 'Team Joined' : 'Request to Join'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <ProjectsTeamsSection externalSearch={globalSearch} />
       )}
 
       {/* 6. EVENTS, INTERNSHIPS, PLACEMENTS & HACKATHONS */}
