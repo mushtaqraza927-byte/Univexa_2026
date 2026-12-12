@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Home,
   Megaphone,
+  Pencil,
   Plus,
   Trophy,
   Users,
@@ -21,6 +22,33 @@ import {
 import { EventHackathon } from '../../types/univexa';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
+
+const formatIsoToDisplayDate = (rawDate: string): string => {
+  const trimmed = rawDate.trim();
+  if (!trimmed) return 'TBD';
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const parsed = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    return parsed.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+  return trimmed;
+};
+
+const parseDisplayDateToIso = (displayDate: string): string => {
+  const trimmed = displayDate.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'TBD') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
 
 const COLLEGE_NAV: NavItem[] = [
   { id: 'overview', label: 'Dashboard', Icon: Home },
@@ -48,6 +76,7 @@ export const CollegeDashboard: React.FC = () => {
     toggleStudentStatus,
     addAnnouncement,
     addEventHackathon,
+    updateEventHackathon,
     notify,
   } = useAppState();
 
@@ -96,8 +125,25 @@ export const CollegeDashboard: React.FC = () => {
     date: '',
     mode: '',
     capacity: 100,
+    registrations: 0,
     prizeOrOutcome: '',
     formLink: '',
+    imageUrl: '',
+    imageName: '',
+    description: '',
+  });
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editEventForm, setEditEventForm] = useState({
+    title: '',
+    type: 'Hackathon' as EventHackathon['type'],
+    date: '',
+    mode: '',
+    capacity: 100,
+    registrations: 0,
+    prizeOrOutcome: '',
+    formLink: '',
+    imageUrl: '',
+    imageName: '',
     description: '',
   });
 
@@ -175,11 +221,13 @@ export const CollegeDashboard: React.FC = () => {
       title: eventForm.title.trim(),
       organizer: collegeDisplayName,
       type: eventForm.type,
-      date: eventForm.date.trim() || 'TBD',
+      date: formatIsoToDisplayDate(eventForm.date),
       mode: eventForm.mode.trim() || 'Campus / Hybrid',
-      capacity: Number(eventForm.capacity) || 100,
+      capacity: Math.max(1, Number(eventForm.capacity) || 100),
+      registrations: Math.max(0, Math.floor(Number(eventForm.registrations) || 0)),
       prizeOrOutcome: eventForm.prizeOrOutcome.trim() || 'Participation Certificate',
       formLink: safeFormLink || undefined,
+      imageUrl: eventForm.imageUrl || undefined,
       description: eventForm.description.trim() || 'Official campus event open to students.',
     });
     setEventForm({
@@ -188,13 +236,58 @@ export const CollegeDashboard: React.FC = () => {
       date: '',
       mode: '',
       capacity: 100,
+      registrations: 0,
       prizeOrOutcome: '',
       formLink: '',
+      imageUrl: '',
+      imageName: '',
       description: '',
     });
   };
 
+  const startEditingEvent = (ev: EventHackathon) => {
+    setEditingEventId(ev.id);
+    setEditEventForm({
+      title: ev.title,
+      type: ev.type,
+      date: parseDisplayDateToIso(ev.date),
+      mode: ev.mode,
+      capacity: ev.capacity,
+      registrations: ev.registrations,
+      prizeOrOutcome: ev.prizeOrOutcome || '',
+      formLink: ev.formLink || '',
+      imageUrl: ev.imageUrl || '',
+      imageName: ev.imageUrl ? 'Current flyer image' : '',
+      description: ev.description,
+    });
+  };
+
+  const handleSaveEventEdit = (e: React.FormEvent, eventId: string) => {
+    e.preventDefault();
+    if (!editEventForm.title.trim()) return;
+    const rawFormLink = editEventForm.formLink.trim();
+    const safeFormLink = rawFormLink ? normalizeSafeExternalUrl(rawFormLink) : '';
+    if (rawFormLink && !safeFormLink) {
+      notify('Please enter a valid registration form URL (e.g. https://forms.gle/...).');
+      return;
+    }
+    updateEventHackathon(eventId, {
+      title: editEventForm.title.trim(),
+      type: editEventForm.type,
+      date: formatIsoToDisplayDate(editEventForm.date),
+      mode: editEventForm.mode.trim() || 'Campus / Hybrid',
+      capacity: Math.max(1, Number(editEventForm.capacity) || 100),
+      registrations: Math.max(0, Math.floor(Number(editEventForm.registrations) || 0)),
+      prizeOrOutcome: editEventForm.prizeOrOutcome.trim() || 'Participation Certificate',
+      formLink: safeFormLink,
+      imageUrl: editEventForm.imageUrl || undefined,
+      description: editEventForm.description.trim() || 'Official campus event open to students.',
+    });
+    setEditingEventId(null);
+  };
+
   const activeStaffCount = authorizedStaff.filter((s) => s.status === 'Active').length;
+  const activeStudentCount = authorizedStudents.filter((s) => s.status === 'Active').length;
   const approvedResourcesCount = studyMaterials.filter((m) => m.approved).length;
   const totalHackathonRegistrations = events.reduce((acc, e) => acc + e.registrations, 0);
 
@@ -794,148 +887,499 @@ export const CollegeDashboard: React.FC = () => {
 
       {/* 5. HACKATHONS & ACTIVITIES */}
       {activeDashboardTab === 'hackathons' && (
-        <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handlePublishEvent}
-            className="rounded-xl border border-slate-200 bg-white p-5 space-y-3"
+            className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6 space-y-4"
           >
-            <h1 className="font-display text-base font-bold text-slate-950">
-              Create Hackathon or College-Level Activity
+            <h1 className="font-display text-lg font-bold text-slate-950">
+              Upload Events, Hackathons &amp; College Activities
             </h1>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Activity Title
+              </label>
               <input
                 type="text"
                 required
                 value={eventForm.title}
                 onChange={(e) => setEventForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder="Hackathon / Event Title"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              />
-              <select
-                value={eventForm.type}
-                onChange={(e) =>
-                  setEventForm((p) => ({ ...p, type: e.target.value as EventHackathon['type'] }))
-                }
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              >
-                <option value="Hackathon">Hackathon</option>
-                <option value="College Fest">College Fest</option>
-                <option value="Workshop">Workshop</option>
-                <option value="Tech Talk">Tech Talk</option>
-              </select>
-              <input
-                type="text"
-                value={eventForm.date}
-                onChange={(e) => setEventForm((p) => ({ ...p, date: e.target.value }))}
-                placeholder="Date (e.g. Nov 20, 2026)"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-              />
-              <input
-                type="number"
-                min={1}
-                value={eventForm.capacity}
-                onChange={(e) => setEventForm((p) => ({ ...p, capacity: Number(e.target.value) }))}
-                placeholder="Capacity"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                placeholder="e.g. Campus Mini-Hackathon on Edge AI"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Type</label>
+                <select
+                  value={eventForm.type}
+                  onChange={(e) =>
+                    setEventForm((p) => ({ ...p, type: e.target.value as EventHackathon['type'] }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                >
+                  <option value="Hackathon">Hackathon</option>
+                  <option value="Workshop">Workshop</option>
+                  <option value="College Fest">College-Level Activity</option>
+                  <option value="Tech Talk">Tech Talk</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
+                <input
+                  type="date"
+                  value={eventForm.date}
+                  onChange={(e) => setEventForm((p) => ({ ...p, date: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Venue / Mode
+              </label>
               <input
                 type="text"
                 value={eventForm.mode}
                 onChange={(e) => setEventForm((p) => ({ ...p, mode: e.target.value }))}
-                placeholder="Venue / Mode (e.g. Main Campus · Hybrid)"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                placeholder="e.g. Main Campus · Hybrid"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Max Seats
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={eventForm.capacity}
+                  onChange={(e) =>
+                    setEventForm((p) => ({ ...p, capacity: Number(e.target.value) }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Registered So Far
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={eventForm.registrations}
+                  onChange={(e) =>
+                    setEventForm((p) => ({ ...p, registrations: Number(e.target.value) }))
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Outcome or Prize (Optional)
+              </label>
               <input
                 type="text"
                 value={eventForm.prizeOrOutcome}
                 onChange={(e) => setEventForm((p) => ({ ...p, prizeOrOutcome: e.target.value }))}
-                placeholder="Outcome or Prize (e.g. Certificates + Internship Track)"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                placeholder="e.g. Certificates + Internship Track"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Registration Form Link (Optional)
+              </label>
               <input
                 type="text"
                 inputMode="url"
                 value={eventForm.formLink}
                 onChange={(e) => setEventForm((p) => ({ ...p, formLink: e.target.value }))}
-                placeholder="Registration Form Link (Optional, e.g. https://forms.gle/...)"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                placeholder="https://forms.gle/... or Google Form URL"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
               />
             </div>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                type="text"
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Event Flyer / Banner Image (Optional)
+              </label>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
+                  <span>Choose Image</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 3 * 1024 * 1024) {
+                        notify('Image size should be under 3MB.');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = (ev) => {
+                        setEventForm((p) => ({
+                          ...p,
+                          imageUrl: ev.target?.result as string,
+                          imageName: file.name,
+                        }));
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+                {eventForm.imageName ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs text-slate-600 truncate">{eventForm.imageName}</span>
+                    <button
+                      type="button"
+                      onClick={() => setEventForm((p) => ({ ...p, imageUrl: '', imageName: '' }))}
+                      className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 text-xs"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs text-slate-400">No image chosen</span>
+                )}
+              </div>
+              {eventForm.imageUrl && (
+                <div className="mt-2.5 relative w-full h-32 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                  <img
+                    src={eventForm.imageUrl}
+                    alt="Event flyer preview"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+              <textarea
+                rows={3}
                 value={eventForm.description}
                 onChange={(e) => setEventForm((p) => ({ ...p, description: e.target.value }))}
-                placeholder="Description, themes, and eligibility..."
-                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                placeholder="Instructions, themes, team size, and eligibility..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
               />
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
-              >
-                Publish Hackathon
-              </button>
             </div>
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              Publish Activity
+            </button>
           </form>
 
-          {events.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-900">No events published yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Use the form above to publish a hackathon, fest, workshop, or guest lecture.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {events.map((ev) => {
-                const pct =
-                  ev.capacity > 0
-                    ? Math.min(100, Math.round((ev.registrations / ev.capacity) * 100))
-                    : 0;
-                const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
-                return (
-                  <div key={ev.id} className="rounded-xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-medium text-slate-500">
-                          {ev.type} · {ev.date} · {ev.mode}
-                        </p>
-                        <h3 className="mt-1 font-display text-base font-bold text-slate-950">
-                          {ev.title}
-                        </h3>
+          <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6">
+            <h2 className="font-display text-base font-bold text-slate-950 border-b border-slate-100 pb-3">
+              Scheduled Events &amp; College Activities ({events.length})
+            </h2>
+            <div className="mt-3 divide-y divide-slate-100">
+              {events.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No campus events or hackathons scheduled yet.
+                </p>
+              ) : (
+                events
+                  .filter((ev) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      ev.title.toLowerCase().includes(q) ||
+                      ev.type.toLowerCase().includes(q) ||
+                      ev.mode.toLowerCase().includes(q) ||
+                      ev.organizer.toLowerCase().includes(q) ||
+                      ev.description.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((ev) => {
+                    const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+                    const isEditing = editingEventId === ev.id;
+                    const pct =
+                      ev.capacity > 0
+                        ? Math.min(100, Math.round((ev.registrations / ev.capacity) * 100))
+                        : 0;
+                    return (
+                      <div key={ev.id} className="py-4">
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => handleSaveEventEdit(e, ev.id)}
+                            className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-slate-900">Edit Activity</p>
+                              <span className="font-mono text-xs text-slate-500 tabular-nums">
+                                {ev.registrations} registered
+                              </span>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Activity Title
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={editEventForm.title}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, title: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Type
+                                </label>
+                                <select
+                                  value={editEventForm.type}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({
+                                      ...p,
+                                      type: e.target.value as EventHackathon['type'],
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                >
+                                  <option value="Hackathon">Hackathon</option>
+                                  <option value="Workshop">Workshop</option>
+                                  <option value="College Fest">College-Level Activity</option>
+                                  <option value="Tech Talk">Tech Talk</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Date
+                                </label>
+                                <input
+                                  type="date"
+                                  value={editEventForm.date}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({ ...p, date: e.target.value }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Max Seats
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={editEventForm.capacity}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({
+                                      ...p,
+                                      capacity: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Registered So Far
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={editEventForm.registrations}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({
+                                      ...p,
+                                      registrations: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Venue / Mode
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editEventForm.mode}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({ ...p, mode: e.target.value }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Outcome or Prize
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editEventForm.prizeOrOutcome}
+                                  onChange={(e) =>
+                                    setEditEventForm((p) => ({
+                                      ...p,
+                                      prizeOrOutcome: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Registration Form Link (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="url"
+                                value={editEventForm.formLink}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, formLink: e.target.value }))
+                                }
+                                placeholder="https://forms.gle/..."
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Event Flyer / Banner Image (Optional)
+                              </label>
+                              <div className="flex items-center gap-3">
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
+                                  <span>{editEventForm.imageUrl ? 'Replace Image' : 'Choose Image'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      if (file.size > 3 * 1024 * 1024) {
+                                        notify('Image size should be under 3MB.');
+                                        return;
+                                      }
+                                      const reader = new FileReader();
+                                      reader.onload = (evResult) => {
+                                        setEditEventForm((p) => ({
+                                          ...p,
+                                          imageUrl: evResult.target?.result as string,
+                                          imageName: file.name,
+                                        }));
+                                      };
+                                      reader.readAsDataURL(file);
+                                    }}
+                                  />
+                                </label>
+                                {editEventForm.imageUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditEventForm((p) => ({ ...p, imageUrl: '', imageName: '' }))
+                                    }
+                                    className="rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Description
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editEventForm.description}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({ ...p, description: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingEventId(null)}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono text-xs text-blue-700 tabular-nums">
+                                  {ev.registrations}/{ev.capacity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingEvent(ev)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Edit
+                                </button>
+                              </div>
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
+                            </p>
+                            {ev.imageUrl && (
+                              <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-72">
+                                <img
+                                  src={ev.imageUrl}
+                                  alt={ev.title}
+                                  className="w-full h-auto max-h-72 object-cover"
+                                />
+                              </div>
+                            )}
+                            <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                              {ev.description}
+                            </p>
+                            <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-blue-600"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs font-medium text-blue-700 tabular-nums">
+                                {pct}% capacity filled · {ev.prizeOrOutcome}
+                              </p>
+                              {safeFormLink && (
+                                <a
+                                  href={safeFormLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                                >
+                                  Registration Form
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
-                        {ev.registrations}/{ev.capacity}
-                      </span>
-                    </div>
-                    <div className="mt-3 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        {pct}% registration capacity filled · {ev.prizeOrOutcome}
-                      </p>
-                      {safeFormLink && (
-                        <a
-                          href={safeFormLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
-                        >
-                          Registration Form
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -947,18 +1391,19 @@ export const CollegeDashboard: React.FC = () => {
               Participation &amp; Engagement Analytics
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Live campus metrics computed from published events, study resources, staff accounts,
-              and announcements.
+              Live campus metrics computed from published events, study resources, staff and student
+              accounts, and announcements.
             </p>
 
             {events.length === 0 &&
             studyMaterials.length === 0 &&
             authorizedStaff.length === 0 &&
+            authorizedStudents.length === 0 &&
             announcements.length === 0 ? (
               <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-10 text-center">
                 <p className="text-sm font-semibold text-slate-900">No campus activity data yet</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Authorize faculty, publish events, or share approved study materials to populate live analytics.
+                  Authorize faculty or students, publish events, or share approved study materials to populate live analytics.
                 </p>
               </div>
             ) : (
@@ -976,6 +1421,12 @@ export const CollegeDashboard: React.FC = () => {
                       count: activeStaffCount,
                       total: Math.max(1, authorizedStaff.length),
                       suffix: `${activeStaffCount} of ${authorizedStaff.length} staff`,
+                    },
+                    {
+                      label: 'Active Student Accounts',
+                      count: activeStudentCount,
+                      total: Math.max(1, authorizedStudents.length),
+                      suffix: `${activeStudentCount} of ${authorizedStudents.length} students`,
                     },
                     {
                       label: 'Hackathon / Event Capacity Filled',
@@ -1032,6 +1483,15 @@ export const CollegeDashboard: React.FC = () => {
                       <p className="text-[11px] text-slate-500">Staff Members</p>
                       <p className="font-display text-lg font-bold text-slate-950">
                         {authorizedStaff.length}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white border border-slate-200 p-3 col-span-2">
+                      <p className="text-[11px] text-slate-500">Student Accounts</p>
+                      <p className="font-display text-lg font-bold text-slate-950">
+                        {authorizedStudents.length}{' '}
+                        <span className="text-xs font-normal text-slate-500">
+                          ({activeStudentCount} active)
+                        </span>
                       </p>
                     </div>
                   </div>
