@@ -16,14 +16,14 @@ export const UnivexaLogo: React.FC<UnivexaLogoProps> = ({
 }) => {
   const [imgError, setImgError] = useState(false);
 
-  const iconBox = size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
-  const titleSize = size === 'sm' ? 'text-lg' : 'text-xl';
+  const iconBox = size === 'sm' ? 'h-7 w-7 sm:h-8 sm:w-8' : 'h-8 w-8 sm:h-10 sm:w-10';
+  const titleSize = size === 'sm' ? 'text-base sm:text-lg' : 'text-base sm:text-xl';
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group flex items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
+      className="group flex items-center gap-2 sm:gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg min-w-0"
     >
       <div
         className={`${iconBox} shrink-0 flex items-center justify-center rounded-xl ${
@@ -62,7 +62,7 @@ export const UnivexaLogo: React.FC<UnivexaLogoProps> = ({
         </span>
         {showTagline && (
           <span
-            className={`mt-1 block text-xs font-medium tracking-tight whitespace-nowrap ${
+            className={`mt-0.5 hidden sm:block text-xs font-medium tracking-tight whitespace-nowrap ${
               darkSurface ? 'text-slate-300' : 'text-slate-500'
             }`}
           >
