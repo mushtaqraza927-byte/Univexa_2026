@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -15,6 +15,7 @@ import {
 import { useAppState, normalizeCollegeName } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
+import { supabase } from '../../supabaseClient.js';
 
 const ROLE_META: Record<
   UserRole,
@@ -99,11 +100,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const meta = ROLE_META[selectedAuthRole];
   const RoleIcon = meta.Icon;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (selectedAuthRole === 'admin' && mode === 'register') {
+      navigateTo('login', { role: 'admin' });
+    }
+  }, [selectedAuthRole, mode, navigateTo]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const hasStudentIdentifier =
@@ -125,6 +133,37 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Password must consist of at least 8 characters.');
       return;
     }
+    const specialCharPattern = /[^a-zA-Z0-9\s]/;
+    if (!specialCharPattern.test(password.trim())) {
+      setErrorMsg('Password must contain at least one special character (e.g. @, #, $, %, etc.).');
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsn = usn.trim().toLowerCase();
+    const userEmail = cleanEmail || (selectedAuthRole === 'student' && cleanUsn ? `${cleanUsn}@college.edu.in` : '');
+
+    if (!userEmail || !emailPattern.test(userEmail)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    // Admin login: No registration required, direct verification and redirect to Admin Panel
+    if (selectedAuthRole === 'admin') {
+      if (
+        cleanEmail !== 'admin.univexa@gmail.com' ||
+        password.trim() !== '2026@Univexa'
+      ) {
+        setErrorMsg('U are not Authorized By Admin');
+        return;
+      }
+
+      loginAsRole('admin', 'Administrator', 'admin.univexa@gmail.com');
+      navigateTo('dashboard', { role: 'admin' });
+      notify('Welcome to Admin Panel!');
+      return;
+    }
+
     if (mode === 'register' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
       return;
@@ -137,10 +176,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please enter your College / Institution Name.');
       return;
     }
-    if (mode === 'login') {
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanUsn = usn.trim().toLowerCase();
 
+    if (mode === 'login') {
       if (selectedAuthRole === 'staff') {
         const staffMatch = authorizedStaff.find(
           (st) => st.email.trim().toLowerCase() === cleanEmail && st.status === 'Active'
@@ -185,24 +222,66 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           setErrorMsg('U are not Authorized By Admin');
           return;
         }
-      } else if (selectedAuthRole === 'admin') {
-        if (
-          cleanEmail !== 'admin.univexa@gmail.com' ||
-          password.trim() !== '2026@Univexa'
-        ) {
-          setErrorMsg('U are not Authorized By Admin');
-          return;
-        }
       }
     }
 
-    loginAsRole(
-      selectedAuthRole,
-      fullName.trim() || undefined,
-      email.trim() || undefined,
-      selectedAuthRole === 'admin' ? undefined : collegeName.trim() || undefined,
-      selectedAuthRole === 'student' ? usn.trim() || undefined : undefined
-    );
+    setIsLoading(true);
+    try {
+      if (mode === 'register') {
+        const { error } = await supabase.auth.signUp({
+          email: userEmail,
+          password: password.trim(),
+        });
+
+        if (error) {
+          setErrorMsg(error.message);
+          setIsLoading(false);
+          return;
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: userEmail,
+          password: password.trim(),
+        });
+
+        if (error) {
+          setErrorMsg(error.message);
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      loginAsRole(
+        selectedAuthRole,
+        fullName.trim() || undefined,
+        userEmail || undefined,
+        collegeName.trim() || undefined,
+        selectedAuthRole === 'student' ? usn.trim() || undefined : undefined
+      );
+
+      if (selectedAuthRole === 'college') {
+        navigateTo('dashboard', { role: 'college' });
+      } else {
+        // Redirect user to the Home page ("/")
+        navigateTo('home');
+        if (typeof window !== 'undefined') {
+          window.history.pushState({}, '', '/');
+        }
+      }
+      notify(
+        selectedAuthRole === 'college'
+          ? 'Welcome to the College Portal!'
+          : mode === 'register'
+          ? 'Registration successful! Welcome to Univexa.'
+          : 'Welcome back to Univexa!'
+      );
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'An unexpected error occurred during authentication.';
+      setErrorMsg(message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   if (mode === 'select') {
@@ -323,12 +402,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               : `Register as a ${meta.label.toLowerCase()} on Univexa.`}
           </p>
 
-          {errorMsg && (
-            <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-              {errorMsg}
-            </div>
-          )}
-
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {selectedAuthRole === 'student' && (
               <div>
@@ -399,14 +472,17 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">Password</label>
+                <span className="text-[10px] text-slate-400">Min. 8 chars &amp; 1 special character</span>
+              </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
+                  placeholder="Enter password (e.g. Pass@2026)"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
                 <button
@@ -445,14 +521,28 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
             <button
               type="submit"
-              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+              disabled={isLoading}
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
             >
+              {isLoading && (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              )}
               {mode === 'login' ? `Login as ${meta.label}` : `Register as ${meta.label}`}
             </button>
           </form>
 
+          {errorMsg && (
+            <p className="mt-3 text-center text-xs font-medium text-rose-600">
+              {errorMsg}
+            </p>
+          )}
+
           <div className="mt-6 flex items-center justify-center border-t border-slate-100 pt-4 text-xs text-slate-500">
-            {mode === 'login' ? (
+            {selectedAuthRole === 'admin' ? (
+              <span className="text-slate-400">
+                Administrator access is restricted to verified credentials.
+              </span>
+            ) : mode === 'login' ? (
               <span>
                 Don&apos;t have an account?{' '}
                 <button
@@ -536,3 +626,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     </div>
   );
 };
+
+export const SignIn: React.FC = () => <AuthFlow mode="login" />;
+export const SignUp: React.FC = () => <AuthFlow mode="register" />;
+
