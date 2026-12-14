@@ -16,6 +16,7 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
+import { supabase } from '../../lib/supabase';
 
 const ROLE_META: Record<
   UserRole,
@@ -98,7 +99,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const meta = ROLE_META[selectedAuthRole];
   const RoleIcon = meta.Icon;
 
-  const handleSubmit = (e: React.FormEvent) => {
+   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const hasStudentIdentifier =
@@ -130,6 +131,22 @@ if (password.trim().length < 6) {
     ) {
       setErrorMsg('Please enter your College / Institution Name.');
       return;
+    }
+        if (mode === 'register') {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { data: { full_name: fullName.trim() } },
+      });
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+      if (!data.session) {
+        notify('Account created! Check your email and click the link, then log in.');
+        navigateTo('login', { role: selectedAuthRole });
+        return;
+      }
     }
     loginAsRole(
       selectedAuthRole,
