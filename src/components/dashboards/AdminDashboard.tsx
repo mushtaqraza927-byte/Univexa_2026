@@ -552,29 +552,13 @@ export const AdminDashboard: React.FC = () => {
       {activeDashboardTab === 'colleges' && (
         <div className="space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="font-display text-lg font-bold text-slate-950">
-                  Authorized College Accounts
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Authorize official college accounts, validate AISHE codes, and verify institutional domains for campus onboarding.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setCollegeForm({
-                    name: 'RV Institute of Technology',
-                    officialEmail: 'registrar@rvit.edu.in',
-                    aisheCode: 'C-13289',
-                    location: 'Bengaluru, Karnataka',
-                  })
-                }
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                Fill Sample Input
-              </button>
+            <div>
+              <h1 className="font-display text-lg font-bold text-slate-950">
+                Authorized College Accounts
+              </h1>
+              <p className="text-xs text-slate-500">
+                Authorize official college accounts, validate AISHE codes, and verify institutional domains for campus onboarding.
+              </p>
             </div>
 
             <form
@@ -936,6 +920,7 @@ export const AdminDashboard: React.FC = () => {
                     <div>
                       <p className="text-xs font-medium text-rose-700">
                         {opp.riskLevel} Risk · {opp.source} · Flagged {opp.submittedOn}
+                        {opp.reportedBy ? ` · Reported by ${opp.reportedBy}` : ''}
                       </p>
                       <h2 className="mt-0.5 font-display text-base font-bold text-slate-950">
                         {opp.title}
@@ -943,7 +928,7 @@ export const AdminDashboard: React.FC = () => {
                       <p className="mt-1 text-xs text-slate-600">
                         Flag Reason: <span className="font-medium">{opp.flagReason}</span>
                       </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-500 break-all">
                         Target URL: {opp.externalUrl}
                       </p>
                     </div>

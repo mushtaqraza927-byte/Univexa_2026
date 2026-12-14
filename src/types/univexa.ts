@@ -297,6 +297,7 @@ export interface SuspiciousOpportunity {
   externalUrl: string;
   riskLevel: 'High' | 'Medium';
   status: 'Under Review' | 'Verified Safe' | 'Taken Down';
+  reportedBy?: string;
 }
 
 export interface PlatformSettings {

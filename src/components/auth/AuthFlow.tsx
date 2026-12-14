@@ -83,6 +83,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     setSelectedAuthRole,
     collegeProfile,
     navigateTo,
+    canGoBack,
+    goBack,
     loginAsRole,
     notify,
   } = useAppState();
@@ -147,11 +149,11 @@ if (password.trim().length < 6) {
           <div className="mb-4 flex items-center justify-start">
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => (canGoBack ? goBack() : navigateTo('home'))}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
+              {canGoBack ? 'Back' : 'Back to Home'}
             </button>
           </div>
 
@@ -231,11 +233,11 @@ if (password.trim().length < 6) {
           <div className="flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => (canGoBack ? goBack() : navigateTo('home'))}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
+              {canGoBack ? 'Back' : 'Back to Home'}
             </button>
             {selectedAuthRole === 'admin' && (
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-800">

@@ -167,7 +167,7 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
   explorerMode = false,
   staffMode = false,
 }) => {
-  const { studentProfile, classStudents, navigateTo, notify } = useAppState();
+  const { studentProfile, classStudents, navigateTo, canGoBack, goBack, notify } = useAppState();
   const [activeTab, setActiveTab] = useState<'assistant' | 'skills' | 'roadmap' | 'resume'>(
     'assistant'
   );
@@ -304,11 +304,11 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
           <div>
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => (canGoBack ? goBack() : navigateTo('home'))}
               className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
+              {canGoBack ? 'Back' : 'Back to Home'}
             </button>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
               CareerPilot AI Studio

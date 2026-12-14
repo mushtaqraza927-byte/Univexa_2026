@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_ANNOUNCEMENTS,
@@ -385,6 +385,9 @@ const getInitialPersistedState = (): PersistedState => {
         studyMaterials: Array.isArray(parsed.studyMaterials)
           ? parsed.studyMaterials
           : defaults.studyMaterials,
+        suspiciousOpportunities: Array.isArray(parsed.suspiciousOpportunities)
+          ? parsed.suspiciousOpportunities
+          : defaults.suspiciousOpportunities,
         notifications: Array.isArray(parsed.notifications)
           ? parsed.notifications
           : defaults.notifications,
@@ -401,13 +404,22 @@ interface ToastMessage {
   text: string;
 }
 
+interface NavSnapshot {
+  page: AppPage;
+  activeRole: UserRole | null;
+  selectedAuthRole: UserRole;
+  activeDashboardTab: string;
+}
+
 interface AppContextValue extends PersistedState {
   page: AppPage;
   activeRole: UserRole | null;
   selectedAuthRole: UserRole;
   activeDashboardTab: string;
+  canGoBack: boolean;
   toasts: ToastMessage[];
   navigateTo: (page: AppPage, options?: { role?: UserRole; tab?: string }) => void;
+  goBack: () => void;
   setSelectedAuthRole: (role: UserRole) => void;
   setActiveDashboardTab: (tab: string) => void;
   loginAsRole: (
@@ -562,6 +574,14 @@ interface AppContextValue extends PersistedState {
     updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
   ) => void;
   moderateReportedItem: (id: string, status: 'Dismissed' | 'Removed') => void;
+  reportSuspiciousOpportunity: (report: {
+    title: string;
+    source: string;
+    flagReason: string;
+    externalUrl?: string;
+    riskLevel: 'High' | 'Medium';
+    reportedBy?: string;
+  }) => void;
   reviewSuspiciousOpportunity: (id: string, status: 'Verified Safe' | 'Taken Down') => void;
   updatePlatformSettings: (updates: Partial<PlatformSettings>) => void;
   markNotificationRead: (id: string) => void;
@@ -576,7 +596,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [page, setPage] = useState<AppPage>('home');
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
   const [selectedAuthRole, setSelectedAuthRole] = useState<UserRole>('student');
-  const [activeDashboardTab, setActiveDashboardTab] = useState<string>('overview');
+  const [activeDashboardTab, setActiveDashboardTabState] = useState<string>('overview');
+  const [pendingAuthTarget, setPendingAuthTarget] = useState<{ role: UserRole; tab: string } | null>(
+    null
+  );
+  const [navHistory, setNavHistory] = useState<NavSnapshot[]>([]);
+  const navHistoryRef = useRef<NavSnapshot[]>([]);
+  const currentNavRef = useRef<NavSnapshot>({
+    page: 'home',
+    activeRole: null,
+    selectedAuthRole: 'student',
+    activeDashboardTab: 'overview',
+  });
+  currentNavRef.current = { page, activeRole, selectedAuthRole, activeDashboardTab };
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -628,12 +660,92 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ...prev.notifications.slice(0, 24),
   ];
 
+  const applyNavSnapshot = (snap: NavSnapshot) => {
+    setPage(snap.page);
+    setActiveRole(snap.activeRole);
+    setSelectedAuthRole(snap.selectedAuthRole);
+    setActiveDashboardTabState(snap.activeDashboardTab);
+    setPendingAuthTarget(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (navHistoryRef.current.length > 0) {
+        const previous = navHistoryRef.current[navHistoryRef.current.length - 1];
+        const next = navHistoryRef.current.slice(0, -1);
+        navHistoryRef.current = next;
+        setNavHistory(next);
+        applyNavSnapshot(previous);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const pushNavHistory = (snap: NavSnapshot) => {
+    const next = [...navHistoryRef.current.slice(-49), snap];
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      try {
+        window.history.pushState({ univexaNav: true }, '');
+      } catch {
+        // Ignore restricted history API in sandbox contexts
+      }
+    }
+  };
+
+  const goBack = () => {
+    if (navHistoryRef.current.length === 0) return;
+    const previous = navHistoryRef.current[navHistoryRef.current.length - 1];
+    const next = navHistoryRef.current.slice(0, -1);
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    applyNavSnapshot(previous);
+  };
+
+  const setActiveDashboardTab = (nextTab: string) => {
+    const current = currentNavRef.current;
+    if (nextTab === current.activeDashboardTab) return;
+    pushNavHistory(current);
+    setActiveDashboardTabState(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const navigateTo = (nextPage: AppPage, options?: { role?: UserRole; tab?: string }) => {
+    const current = currentNavRef.current;
+    const resolvedRole = options?.role ?? current.selectedAuthRole;
+    const resolvedTab = options?.tab ?? current.activeDashboardTab;
+
+    if (
+      nextPage !== current.page ||
+      resolvedRole !== current.selectedAuthRole ||
+      resolvedTab !== current.activeDashboardTab
+    ) {
+      pushNavHistory(current);
+    }
+
     if (options?.role) {
       setSelectedAuthRole(options.role);
     }
     if (options?.tab) {
-      setActiveDashboardTab(options.tab);
+      setActiveDashboardTabState(options.tab);
+      if (
+        (nextPage === 'login' || nextPage === 'register' || nextPage === 'login-select') &&
+        options.role
+      ) {
+        setPendingAuthTarget({ role: options.role, tab: options.tab });
+      } else {
+        setPendingAuthTarget(null);
+      }
+    } else if (
+      nextPage === 'home' ||
+      nextPage === 'login' ||
+      nextPage === 'register' ||
+      nextPage === 'login-select'
+    ) {
+      setPendingAuthTarget(null);
     }
     setPage(nextPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -646,9 +758,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     customCollege?: string,
     customUsn?: string
   ) => {
+    pushNavHistory(currentNavRef.current);
     setActiveRole(role);
     setSelectedAuthRole(role);
-    setActiveDashboardTab('overview');
+    const targetTab =
+      pendingAuthTarget && pendingAuthTarget.role === role ? pendingAuthTarget.tab : 'overview';
+    setActiveDashboardTabState(targetTab);
+    setPendingAuthTarget(null);
 
     const cleanName = customName?.trim() || '';
     const cleanEmail = customEmail?.trim() || '';
@@ -823,9 +939,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const logout = () => {
+    navHistoryRef.current = [];
+    setNavHistory([]);
     setActiveRole(null);
     setPage('home');
-    setActiveDashboardTab('overview');
+    setActiveDashboardTabState('overview');
+    setPendingAuthTarget(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Logged out.');
   };
@@ -2143,6 +2262,50 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify(`Reported content marked ${status}.`);
   };
 
+  const reportSuspiciousOpportunity = (report: {
+    title: string;
+    source: string;
+    flagReason: string;
+    externalUrl?: string;
+    riskLevel: 'High' | 'Medium';
+    reportedBy?: string;
+  }) => {
+    const cleanTitle = report.title.trim();
+    const cleanReason = report.flagReason.trim();
+    if (!cleanTitle || !cleanReason) return;
+    const rawUrl = (report.externalUrl ?? '').trim();
+    const normalizedUrl = rawUrl ? normalizeSafeExternalUrl(rawUrl) || rawUrl : 'Not provided';
+    const newReport: SuspiciousOpportunity = {
+      id: `so-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      source: report.source.trim() || 'User Report',
+      flagReason: cleanReason,
+      submittedOn: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      externalUrl: normalizedUrl,
+      riskLevel: report.riskLevel,
+      status: 'Under Review',
+      reportedBy: report.reportedBy?.trim() || undefined,
+    };
+    setState((prev) => ({
+      ...prev,
+      suspiciousOpportunities: [newReport, ...prev.suspiciousOpportunities],
+      activityLogs: appendActivity(
+        prev,
+        `User reported suspicious opportunity: "${cleanTitle}"`
+      ),
+      notifications: pushNotification(
+        prev,
+        'Suspicious Opportunity Reported',
+        `"${cleanTitle}" was reported for Admin review.`
+      ),
+    }));
+    notify('Report sent to Admin for review.');
+  };
+
   const reviewSuspiciousOpportunity = (id: string, status: 'Verified Safe' | 'Taken Down') => {
     setState((prev) => ({
       ...prev,
@@ -2192,8 +2355,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeRole,
         selectedAuthRole,
         activeDashboardTab,
+        canGoBack: navHistory.length > 0,
         toasts,
         navigateTo,
+        goBack,
         setSelectedAuthRole,
         setActiveDashboardTab,
         loginAsRole,
@@ -2245,6 +2410,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reviewPendingCollege,
         updateUserRoleOrStatus,
         moderateReportedItem,
+        reportSuspiciousOpportunity,
         reviewSuspiciousOpportunity,
         updatePlatformSettings,
         markNotificationRead,
