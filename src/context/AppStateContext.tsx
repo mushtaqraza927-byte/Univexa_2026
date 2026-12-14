@@ -49,6 +49,7 @@ import {
   SuspiciousOpportunity,
   UserRole,
 } from '../types/univexa';
+import { supabase } from '../lib/supabase';
 
 export const getStudentIdentityKey = (profile: {
   email?: string;
@@ -786,6 +787,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const logout = () => {
+    void supabase.auth.signOut();
     setActiveRole(null);
     setPage('home');
     setActiveDashboardTab('overview');
