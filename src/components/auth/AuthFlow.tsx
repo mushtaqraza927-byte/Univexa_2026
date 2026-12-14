@@ -186,10 +186,20 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           return;
         }
       } else {
-        const isAuthorizedAdmin = selectedAuthRole === 'admin' ? cleanEmail.includes('@') : true;
-        if (!isAuthorizedAdmin) {
-          setErrorMsg('U are not Authorized By Admin');
-          return;
+        if (selectedAuthRole === 'admin') {
+          if (
+            cleanEmail !== 'admin.univexa@gmail.com' ||
+            password.trim() !== '2026@Univexa'
+          ) {
+            setErrorMsg('Invalid admin credentials. Please use admin.univexa@gmail.com and 2026@Univexa.');
+            return;
+          }
+        } else {
+          const isAuthorizedAdmin = cleanEmail.includes('@');
+          if (!isAuthorizedAdmin) {
+            setErrorMsg('U are not Authorized By Admin');
+            return;
+          }
         }
       }
     }
