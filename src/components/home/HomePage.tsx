@@ -481,15 +481,15 @@ export const HomePage: React.FC = () => {
       {/* Contact Page Modal */}
       {contactOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="contact-modal-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h2 id="contact-modal-title" className="font-display text-lg font-bold text-slate-950">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 sm:pb-4">
+              <div className="min-w-0 flex-1">
+                <h2 id="contact-modal-title" className="font-display text-base sm:text-lg font-bold text-slate-950">
                   Contact Univexa
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -500,7 +500,7 @@ export const HomePage: React.FC = () => {
                 type="button"
                 onClick={() => setContactOpen(false)}
                 aria-label="Close contact dialog"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -579,11 +579,11 @@ export const HomePage: React.FC = () => {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-slate-500">support@univexa.in</span>
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2">
+                  <span className="text-xs text-slate-500 text-center sm:text-left">support@univexa.in</span>
                   <button
                     type="submit"
-                    className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                    className="w-full sm:w-auto rounded-lg bg-blue-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-blue-700"
                   >
                     Send Message
                   </button>
@@ -597,25 +597,25 @@ export const HomePage: React.FC = () => {
       {/* Report Suspicious or Misleading Opportunity Modal */}
       {reportOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="report-opportunity-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-                  <ShieldAlert className="h-5 w-5" />
+          <div className="w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 sm:pb-4">
+              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                  <ShieldAlert className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <h2
                     id="report-opportunity-title"
-                    className="font-display text-lg font-bold text-slate-950"
+                    className="font-display text-base sm:text-lg font-bold text-slate-950 leading-snug"
                   >
                     Report Suspicious or Misleading Opportunity
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="mt-0.5 text-xs text-slate-500">
                     Submit scam internships, fake job links, or misleading offers directly to the Admin team.
                   </p>
                 </div>
@@ -624,7 +624,7 @@ export const HomePage: React.FC = () => {
                 type="button"
                 onClick={() => setReportOpen(false)}
                 aria-label="Close report dialog"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -762,11 +762,11 @@ export const HomePage: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-slate-500">Sent directly to Admin Console</span>
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2">
+                  <span className="text-xs text-slate-500 text-center sm:text-left">Sent directly to Admin Console</span>
                   <button
                     type="submit"
-                    className="rounded-lg bg-rose-600 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                    className="w-full sm:w-auto rounded-lg bg-rose-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-rose-700"
                   >
                     Send Report to Admin
                   </button>
@@ -779,12 +779,12 @@ export const HomePage: React.FC = () => {
       {/* Login / Register Prompt Modal for Community & Career Pilot */}
       {authPromptFeature && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="auth-prompt-title"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="w-full max-w-md max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div
