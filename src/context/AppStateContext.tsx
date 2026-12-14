@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_ANNOUNCEMENTS,
@@ -313,6 +313,15 @@ const getInitialPersistedState = (): PersistedState => {
           ...INITIAL_COLLEGE_PROFILE,
           ...(parsed.collegeProfile || {}),
         },
+        authorizedStaff: Array.isArray(parsed.authorizedStaff)
+          ? parsed.authorizedStaff
+          : defaults.authorizedStaff,
+        authorizedStudents: Array.isArray(parsed.authorizedStudents)
+          ? parsed.authorizedStudents
+          : defaults.authorizedStudents,
+        pendingColleges: Array.isArray(parsed.pendingColleges)
+          ? parsed.pendingColleges
+          : defaults.pendingColleges,
         platformSettings: {
           ...INITIAL_PLATFORM_SETTINGS,
           ...(parsed.platformSettings || {}),
@@ -377,6 +386,9 @@ const getInitialPersistedState = (): PersistedState => {
         studyMaterials: Array.isArray(parsed.studyMaterials)
           ? parsed.studyMaterials
           : defaults.studyMaterials,
+        suspiciousOpportunities: Array.isArray(parsed.suspiciousOpportunities)
+          ? parsed.suspiciousOpportunities
+          : defaults.suspiciousOpportunities,
         notifications: Array.isArray(parsed.notifications)
           ? parsed.notifications
           : defaults.notifications,
@@ -393,13 +405,22 @@ interface ToastMessage {
   text: string;
 }
 
+interface NavSnapshot {
+  page: AppPage;
+  activeRole: UserRole | null;
+  selectedAuthRole: UserRole;
+  activeDashboardTab: string;
+}
+
 interface AppContextValue extends PersistedState {
   page: AppPage;
   activeRole: UserRole | null;
   selectedAuthRole: UserRole;
   activeDashboardTab: string;
+  canGoBack: boolean;
   toasts: ToastMessage[];
   navigateTo: (page: AppPage, options?: { role?: UserRole; tab?: string }) => void;
+  goBack: () => void;
   setSelectedAuthRole: (role: UserRole) => void;
   setActiveDashboardTab: (tab: string) => void;
   loginAsRole: (
@@ -517,8 +538,14 @@ interface AppContextValue extends PersistedState {
   updateCollegeProfile: (updates: Partial<CollegeProfile>) => void;
   updateStaffProfile: (updates: Partial<StaffProfile>) => void;
   addAuthorizedStaff: (staff: Omit<AuthorizedStaff, 'id' | 'status'>) => void;
+  importAuthorizedStaff: (
+    staffList: Array<Omit<AuthorizedStaff, 'id' | 'status'> & { status?: AuthorizedStaff['status'] }>
+  ) => void;
   toggleStaffStatus: (id: string) => void;
   addAuthorizedStudent: (student: Omit<AuthorizedStudent, 'id' | 'status'>) => void;
+  importAuthorizedStudents: (
+    studentList: Array<Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }>
+  ) => void;
   toggleStudentStatus: (id: string) => void;
   addAnnouncement: (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => void;
   addEventHackathon: (
@@ -532,12 +559,30 @@ interface AppContextValue extends PersistedState {
   updateStudentMentorNote: (studentId: string, note: string) => void;
 
   // Admin actions
-  reviewPendingCollege: (id: string, status: 'Approved' | 'Rejected') => void;
+  addAuthorizedCollege: (college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>) => void;
+  importAuthorizedColleges: (
+    collegeList: Array<
+      Omit<PendingCollege, 'id' | 'appliedOn' | 'status'> & {
+        appliedOn?: string;
+        status?: PendingCollege['status'];
+      }
+    >
+  ) => void;
+  toggleCollegeStatus: (id: string) => void;
+  reviewPendingCollege: (id: string, status: 'Approved' | 'Rejected' | 'Suspended') => void;
   updateUserRoleOrStatus: (
     id: string,
     updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
   ) => void;
   moderateReportedItem: (id: string, status: 'Dismissed' | 'Removed') => void;
+  reportSuspiciousOpportunity: (report: {
+    title: string;
+    source: string;
+    flagReason: string;
+    externalUrl?: string;
+    riskLevel: 'High' | 'Medium';
+    reportedBy?: string;
+  }) => void;
   reviewSuspiciousOpportunity: (id: string, status: 'Verified Safe' | 'Taken Down') => void;
   updatePlatformSettings: (updates: Partial<PlatformSettings>) => void;
   markNotificationRead: (id: string) => void;
@@ -552,7 +597,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [page, setPage] = useState<AppPage>('home');
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
   const [selectedAuthRole, setSelectedAuthRole] = useState<UserRole>('student');
-  const [activeDashboardTab, setActiveDashboardTab] = useState<string>('overview');
+  const [activeDashboardTab, setActiveDashboardTabState] = useState<string>('overview');
+  const [pendingAuthTarget, setPendingAuthTarget] = useState<{ role: UserRole; tab: string } | null>(
+    null
+  );
+  const [navHistory, setNavHistory] = useState<NavSnapshot[]>([]);
+  const navHistoryRef = useRef<NavSnapshot[]>([]);
+  const currentNavRef = useRef<NavSnapshot>({
+    page: 'home',
+    activeRole: null,
+    selectedAuthRole: 'student',
+    activeDashboardTab: 'overview',
+  });
+  currentNavRef.current = { page, activeRole, selectedAuthRole, activeDashboardTab };
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -604,12 +661,92 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ...prev.notifications.slice(0, 24),
   ];
 
+  const applyNavSnapshot = (snap: NavSnapshot) => {
+    setPage(snap.page);
+    setActiveRole(snap.activeRole);
+    setSelectedAuthRole(snap.selectedAuthRole);
+    setActiveDashboardTabState(snap.activeDashboardTab);
+    setPendingAuthTarget(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (navHistoryRef.current.length > 0) {
+        const previous = navHistoryRef.current[navHistoryRef.current.length - 1];
+        const next = navHistoryRef.current.slice(0, -1);
+        navHistoryRef.current = next;
+        setNavHistory(next);
+        applyNavSnapshot(previous);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const pushNavHistory = (snap: NavSnapshot) => {
+    const next = [...navHistoryRef.current.slice(-49), snap];
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      try {
+        window.history.pushState({ univexaNav: true }, '');
+      } catch {
+        // Ignore restricted history API in sandbox contexts
+      }
+    }
+  };
+
+  const goBack = () => {
+    if (navHistoryRef.current.length === 0) return;
+    const previous = navHistoryRef.current[navHistoryRef.current.length - 1];
+    const next = navHistoryRef.current.slice(0, -1);
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    applyNavSnapshot(previous);
+  };
+
+  const setActiveDashboardTab = (nextTab: string) => {
+    const current = currentNavRef.current;
+    if (nextTab === current.activeDashboardTab) return;
+    pushNavHistory(current);
+    setActiveDashboardTabState(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const navigateTo = (nextPage: AppPage, options?: { role?: UserRole; tab?: string }) => {
+    const current = currentNavRef.current;
+    const resolvedRole = options?.role ?? current.selectedAuthRole;
+    const resolvedTab = options?.tab ?? current.activeDashboardTab;
+
+    if (
+      nextPage !== current.page ||
+      resolvedRole !== current.selectedAuthRole ||
+      resolvedTab !== current.activeDashboardTab
+    ) {
+      pushNavHistory(current);
+    }
+
     if (options?.role) {
       setSelectedAuthRole(options.role);
     }
     if (options?.tab) {
-      setActiveDashboardTab(options.tab);
+      setActiveDashboardTabState(options.tab);
+      if (
+        (nextPage === 'login' || nextPage === 'register' || nextPage === 'login-select') &&
+        options.role
+      ) {
+        setPendingAuthTarget({ role: options.role, tab: options.tab });
+      } else {
+        setPendingAuthTarget(null);
+      }
+    } else if (
+      nextPage === 'home' ||
+      nextPage === 'login' ||
+      nextPage === 'register' ||
+      nextPage === 'login-select'
+    ) {
+      setPendingAuthTarget(null);
     }
     setPage(nextPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -622,9 +759,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     customCollege?: string,
     customUsn?: string
   ) => {
+    pushNavHistory(currentNavRef.current);
     setActiveRole(role);
     setSelectedAuthRole(role);
-    setActiveDashboardTab('overview');
+    const targetTab =
+      pendingAuthTarget && pendingAuthTarget.role === role ? pendingAuthTarget.tab : 'overview';
+    setActiveDashboardTabState(targetTab);
+    setPendingAuthTarget(null);
 
     const cleanName = customName?.trim() || '';
     const cleanEmail = customEmail?.trim() || '';
@@ -748,10 +889,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               college: resolvedCollege,
             };
       } else if (role === 'college') {
+        const authorizedCollegeMatch = prev.pendingColleges.find(
+          (c) =>
+            c.status === 'Approved' &&
+            ((cleanEmail &&
+              (c.officialEmail.trim().toLowerCase() === cleanEmail.toLowerCase() ||
+                c.aisheCode.trim().toLowerCase() === cleanEmail.toLowerCase())) ||
+              (cleanCollege &&
+                normalizeCollegeName(c.name) === normalizeCollegeName(cleanCollege)))
+        );
         next.collegeProfile = {
           ...prev.collegeProfile,
-          name: cleanCollege || cleanName || prev.collegeProfile.name,
-          placementEmail: cleanEmail || prev.collegeProfile.placementEmail,
+          name: cleanCollege || cleanName || authorizedCollegeMatch?.name || prev.collegeProfile.name,
+          code: authorizedCollegeMatch?.aisheCode || prev.collegeProfile.code,
+          location: authorizedCollegeMatch?.location || prev.collegeProfile.location,
+          placementEmail:
+            cleanEmail || authorizedCollegeMatch?.officialEmail || prev.collegeProfile.placementEmail,
         };
       }
 
@@ -787,10 +940,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const logout = () => {
+
     void supabase.auth.signOut();
+
+    navHistoryRef.current = [];
+    setNavHistory([]);
+
     setActiveRole(null);
     setPage('home');
-    setActiveDashboardTab('overview');
+    setActiveDashboardTabState('overview');
+    setPendingAuthTarget(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Logged out.');
   };
@@ -1842,6 +2001,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify(`Authorized staff account created for ${staff.name}`);
   };
 
+  const importAuthorizedStaff = (
+    staffList: Array<Omit<AuthorizedStaff, 'id' | 'status'> & { status?: AuthorizedStaff['status'] }>
+  ) => {
+    if (staffList.length === 0) return;
+    const timestamp = Date.now();
+    const newItems: AuthorizedStaff[] = staffList.map((staff, idx) => ({
+      ...staff,
+      id: `st-${timestamp}-${idx}`,
+      status: staff.status === 'Suspended' ? 'Suspended' : 'Active',
+    }));
+    setState((prev) => ({
+      ...prev,
+      authorizedStaff: [...newItems, ...prev.authorizedStaff],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized staff ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
+      ),
+    }));
+    notify(`Uploaded ${newItems.length} authorized staff ${newItems.length === 1 ? 'row' : 'rows'}.`);
+  };
+
   const toggleStaffStatus = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -1864,6 +2044,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activityLogs: appendActivity(prev, `Authorized student account: ${student.name} (${student.rollNo})`),
     }));
     notify(`Authorized student account created for ${student.name}`);
+  };
+
+  const importAuthorizedStudents = (
+    studentList: Array<Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }>
+  ) => {
+    if (studentList.length === 0) return;
+    const timestamp = Date.now();
+    const newItems: AuthorizedStudent[] = studentList.map((student, idx) => ({
+      ...student,
+      id: `astu-${timestamp}-${idx}`,
+      status: student.status === 'Suspended' ? 'Suspended' : 'Active',
+    }));
+    setState((prev) => ({
+      ...prev,
+      authorizedStudents: [...newItems, ...prev.authorizedStudents],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized student ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
+      ),
+    }));
+    notify(`Uploaded ${newItems.length} authorized student ${newItems.length === 1 ? 'row' : 'rows'}.`);
   };
 
   const toggleStudentStatus = (id: string) => {
@@ -1985,7 +2186,86 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify('Mentor note saved for student.');
   };
 
-  const reviewPendingCollege = (id: string, status: 'Approved' | 'Rejected') => {
+  const addAuthorizedCollege = (
+    college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>
+  ) => {
+    const newCollege: PendingCollege = {
+      ...college,
+      id: `col-${Date.now()}`,
+      appliedOn: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      status: 'Approved',
+    };
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: [newCollege, ...prev.pendingColleges],
+      activityLogs: appendActivity(prev, `Authorized college account: ${college.name}`),
+    }));
+    notify(`Authorized college account created for ${college.name}`);
+  };
+
+  const importAuthorizedColleges = (
+    collegeList: Array<
+      Omit<PendingCollege, 'id' | 'appliedOn' | 'status'> & {
+        appliedOn?: string;
+        status?: PendingCollege['status'];
+      }
+    >
+  ) => {
+    if (collegeList.length === 0) return;
+    const timestamp = Date.now();
+    const todayLabel = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const newItems: PendingCollege[] = collegeList.map((college, idx) => {
+      const status: PendingCollege['status'] =
+        college.status === 'Pending' ||
+        college.status === 'Rejected' ||
+        college.status === 'Suspended'
+          ? college.status
+          : 'Approved';
+      return {
+        ...college,
+        id: `col-${timestamp}-${idx}`,
+        appliedOn: college.appliedOn?.trim() || todayLabel,
+        status,
+      };
+    });
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: [...newItems, ...prev.pendingColleges],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized ${newItems.length === 1 ? 'college' : 'colleges'} via CSV`
+      ),
+    }));
+    notify(
+      `Uploaded ${newItems.length} authorized college ${newItems.length === 1 ? 'row' : 'rows'}.`
+    );
+  };
+
+  const toggleCollegeStatus = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: prev.pendingColleges.map((c) =>
+        c.id === id
+          ? { ...c, status: c.status === 'Approved' ? 'Suspended' : 'Approved' }
+          : c
+      ),
+      activityLogs: appendActivity(prev, 'Updated authorized college status'),
+    }));
+    notify('College account status updated.');
+  };
+
+  const reviewPendingCollege = (
+    id: string,
+    status: 'Approved' | 'Rejected' | 'Suspended'
+  ) => {
     setState((prev) => ({
       ...prev,
       pendingColleges: prev.pendingColleges.map((c) => (c.id === id ? { ...c, status } : c)),
@@ -2013,6 +2293,50 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activityLogs: appendActivity(prev, `Moderated reported content (${status})`),
     }));
     notify(`Reported content marked ${status}.`);
+  };
+
+  const reportSuspiciousOpportunity = (report: {
+    title: string;
+    source: string;
+    flagReason: string;
+    externalUrl?: string;
+    riskLevel: 'High' | 'Medium';
+    reportedBy?: string;
+  }) => {
+    const cleanTitle = report.title.trim();
+    const cleanReason = report.flagReason.trim();
+    if (!cleanTitle || !cleanReason) return;
+    const rawUrl = (report.externalUrl ?? '').trim();
+    const normalizedUrl = rawUrl ? normalizeSafeExternalUrl(rawUrl) || rawUrl : 'Not provided';
+    const newReport: SuspiciousOpportunity = {
+      id: `so-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      source: report.source.trim() || 'User Report',
+      flagReason: cleanReason,
+      submittedOn: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      externalUrl: normalizedUrl,
+      riskLevel: report.riskLevel,
+      status: 'Under Review',
+      reportedBy: report.reportedBy?.trim() || undefined,
+    };
+    setState((prev) => ({
+      ...prev,
+      suspiciousOpportunities: [newReport, ...prev.suspiciousOpportunities],
+      activityLogs: appendActivity(
+        prev,
+        `User reported suspicious opportunity: "${cleanTitle}"`
+      ),
+      notifications: pushNotification(
+        prev,
+        'Suspicious Opportunity Reported',
+        `"${cleanTitle}" was reported for Admin review.`
+      ),
+    }));
+    notify('Report sent to Admin for review.');
   };
 
   const reviewSuspiciousOpportunity = (id: string, status: 'Verified Safe' | 'Taken Down') => {
@@ -2064,8 +2388,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeRole,
         selectedAuthRole,
         activeDashboardTab,
+        canGoBack: navHistory.length > 0,
         toasts,
         navigateTo,
+        goBack,
         setSelectedAuthRole,
         setActiveDashboardTab,
         loginAsRole,
@@ -2101,17 +2427,23 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         applyPlacement,
         updateCollegeProfile,
         addAuthorizedStaff,
+        importAuthorizedStaff,
         toggleStaffStatus,
         addAuthorizedStudent,
+        importAuthorizedStudents,
         toggleStudentStatus,
         addAnnouncement,
         addEventHackathon,
         updateEventHackathon,
         addClassStudent,
         updateStudentMentorNote,
+        addAuthorizedCollege,
+        importAuthorizedColleges,
+        toggleCollegeStatus,
         reviewPendingCollege,
         updateUserRoleOrStatus,
         moderateReportedItem,
+        reportSuspiciousOpportunity,
         reviewSuspiciousOpportunity,
         updatePlatformSettings,
         markNotificationRead,

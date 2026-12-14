@@ -6,14 +6,13 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
-  Hash,
   Lock,
   Mail,
   ShieldCheck,
   User,
   UserCheck,
 } from 'lucide-react';
-import { useAppState } from '../../context/AppStateContext';
+import { useAppState, normalizeCollegeName } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
 import { supabase } from '../../lib/supabase';
@@ -83,7 +82,13 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     selectedAuthRole,
     setSelectedAuthRole,
     collegeProfile,
+    registeredStudents,
+    authorizedStaff,
+    authorizedStudents,
+    pendingColleges,
     navigateTo,
+    canGoBack,
+    goBack,
     loginAsRole,
     notify,
   } = useAppState();
@@ -108,18 +113,19 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     if (!hasStudentIdentifier || !password.trim()) {
       setErrorMsg('Please enter your credentials to continue.');
       return;
-    }const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const identifier = email.trim();
-const allowsIdInstead = selectedAuthRole === 'college' || selectedAuthRole === 'staff';
+    }
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const identifier = email.trim();
+    const allowsIdInstead = selectedAuthRole === 'college' || selectedAuthRole === 'staff';
 
-if (identifier && !allowsIdInstead && !emailPattern.test(identifier)) {
-  setErrorMsg('Please enter a valid email address.');
-  return;
-}
-if (password.trim().length < 6) {
-  setErrorMsg('Password must be at least 6 characters long.');
-  return;
-}
+    if (identifier && !allowsIdInstead && !emailPattern.test(identifier)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+    if (password.trim().length < 8) {
+      setErrorMsg('Password must consist of at least 8 characters.');
+      return;
+    }
     if (mode === 'register' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
       return;
@@ -132,6 +138,7 @@ if (password.trim().length < 6) {
       setErrorMsg('Please enter your College / Institution Name.');
       return;
     }
+
         if (mode === 'register') {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
@@ -149,6 +156,64 @@ if (password.trim().length < 6) {
       }
     }
         if (mode === 'login') {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanUsn = usn.trim().toLowerCase();
+
+      if (selectedAuthRole === 'staff') {
+        const staffMatch = authorizedStaff.find(
+          (st) => st.email.trim().toLowerCase() === cleanEmail && st.status === 'Active'
+        );
+        if (!staffMatch) {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+      } else if (selectedAuthRole === 'student') {
+        const studentMatch = authorizedStudents.find(
+          (stu) =>
+            (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail) ||
+            (cleanUsn && stu.rollNo.trim().toLowerCase() === cleanUsn)
+        );
+        if (!studentMatch || studentMatch.status !== 'Active') {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+        if (
+          collegeName.trim() &&
+          collegeProfile.name.trim() &&
+          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeProfile.name)
+        ) {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+      } else if (selectedAuthRole === 'college') {
+        const collegeMatch = pendingColleges.find(
+          (c) =>
+            (c.officialEmail.trim().toLowerCase() === cleanEmail ||
+              c.aisheCode.trim().toLowerCase() === cleanEmail) &&
+            c.status === 'Approved'
+        );
+        if (!collegeMatch) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
+        if (
+          collegeName.trim() &&
+          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeMatch.name)
+        ) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
+      } else if (selectedAuthRole === 'admin') {
+        if (
+          cleanEmail !== 'admin.univexa@gmail.com' ||
+          password.trim() !== '2026@Univexa'
+        ) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
+      }
+    }    
+    if (mode === 'login') {
       if (!email.trim()) {
         setErrorMsg('Please enter your email address.');
         return;
@@ -191,6 +256,10 @@ if (password.trim().length < 6) {
       );
       return;
     }
+
+
+
+
     loginAsRole(
       selectedAuthRole,
       fullName.trim() || undefined,
@@ -207,11 +276,11 @@ if (password.trim().length < 6) {
           <div className="mb-4 flex items-center justify-start">
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => (canGoBack ? goBack() : navigateTo('home'))}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
+              {canGoBack ? 'Back' : 'Back to Home'}
             </button>
           </div>
 
@@ -291,11 +360,11 @@ if (password.trim().length < 6) {
           <div className="flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => (canGoBack ? goBack() : navigateTo('home'))}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Home
+              {canGoBack ? 'Back' : 'Back to Home'}
             </button>
             {selectedAuthRole === 'admin' && (
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-800">
@@ -329,7 +398,7 @@ if (password.trim().length < 6) {
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">USN</label>
                 <div className="relative">
-                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={usn}

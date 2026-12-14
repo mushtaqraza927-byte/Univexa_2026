@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
   Building2,
   Calendar,
   CheckCircle2,
+  Download,
   ExternalLink,
   GraduationCap,
   Home,
@@ -12,6 +13,7 @@ import {
   Pencil,
   Plus,
   Trophy,
+  Upload,
   Users,
 } from 'lucide-react';
 import {
@@ -71,8 +73,10 @@ export const CollegeDashboard: React.FC = () => {
     setActiveDashboardTab,
     updateCollegeProfile,
     addAuthorizedStaff,
+    importAuthorizedStaff,
     toggleStaffStatus,
     addAuthorizedStudent,
+    importAuthorizedStudents,
     toggleStudentStatus,
     addAnnouncement,
     addEventHackathon,
@@ -81,6 +85,36 @@ export const CollegeDashboard: React.FC = () => {
   } = useAppState();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [collegeProfileDraft, setCollegeProfileDraft] = useState({
+    name: collegeProfile.name,
+    location: collegeProfile.location,
+    accreditation: collegeProfile.accreditation,
+    placementEmail: collegeProfile.placementEmail,
+  });
+
+  useEffect(() => {
+    setCollegeProfileDraft({
+      name: collegeProfile.name,
+      location: collegeProfile.location,
+      accreditation: collegeProfile.accreditation,
+      placementEmail: collegeProfile.placementEmail,
+    });
+  }, [
+    collegeProfile.name,
+    collegeProfile.location,
+    collegeProfile.accreditation,
+    collegeProfile.placementEmail,
+  ]);
+
+  const handleSaveCollegeProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateCollegeProfile({
+      name: collegeProfileDraft.name.trim(),
+      location: collegeProfileDraft.location.trim(),
+      accreditation: collegeProfileDraft.accreditation.trim(),
+      placementEmail: collegeProfileDraft.placementEmail.trim(),
+    });
+  };
 
   const collegeDisplayName = collegeProfile.name.trim() || 'College Portal';
   const normalizedCollegeName = normalizeCollegeName(collegeProfile.name);
@@ -291,6 +325,240 @@ export const CollegeDashboard: React.FC = () => {
   const approvedResourcesCount = studyMaterials.filter((m) => m.approved).length;
   const totalHackathonRegistrations = events.reduce((acc, e) => acc + e.registrations, 0);
 
+  const escapeCsvCell = (value: string): string => {
+    const str = String(value ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const triggerCsvDownload = (filename: string, headers: string[], rows: string[][]) => {
+    const csvLines = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadAuthorizedStaff = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (authorizedStaff.length === 0) {
+      notify('No authorized staff data to download yet.');
+      return;
+    }
+    triggerCsvDownload(
+      'authorized-staff-data.csv',
+      ['Faculty Name', 'Email / Staff ID', 'Department', 'Designation', 'Assigned Classes', 'Status'],
+      authorizedStaff.map((s) => [
+        s.name,
+        s.email,
+        s.department,
+        s.designation || 'Faculty',
+        s.assignedClasses.join('; ') || 'Unassigned',
+        s.status,
+      ])
+    );
+    notify('Authorized staff data download started.');
+  };
+
+  const handleDownloadAuthorizedStudents = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (authorizedStudents.length === 0) {
+      notify('No authorized student data to download yet.');
+      return;
+    }
+    triggerCsvDownload(
+      'authorized-students-data.csv',
+      ['Student Name', 'Email', 'USN / Roll No', 'Branch', 'Semester', 'Section', 'Status'],
+      authorizedStudents.map((st) => [
+        st.name,
+        st.email || '',
+        st.rollNo,
+        st.branch || '',
+        st.semester || '',
+        st.section || '',
+        st.status,
+      ])
+    );
+    notify('Authorized student data download started.');
+  };
+
+  const parseCsvRows = (rawText: string): string[][] => {
+    const text = rawText.replace(/^\uFEFF/, '');
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentCell = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      const next = text[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentCell += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentCell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        currentRow.push(currentCell.trim());
+        currentCell = '';
+      } else if (ch === '\r' && next === '\n') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+        i++;
+      } else if (ch === '\n' || ch === '\r') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+      } else {
+        currentCell += ch;
+      }
+    }
+
+    currentRow.push(currentCell.trim());
+    if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow);
+    return rows;
+  };
+
+  const handleUploadStaffCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      const rows = parseCsvRows(content);
+      if (rows.length === 0) {
+        notify('The selected CSV file is empty.');
+        return;
+      }
+
+      const firstRowNorm = rows[0].map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, ''));
+      const hasHeader = firstRowNorm.some((c) =>
+        ['name', 'facultyname', 'staffname', 'email', 'staffid', 'department', 'status'].includes(c)
+      );
+
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+      const idxOf = (aliases: string[], fallback: number): number => {
+        if (!hasHeader) return fallback;
+        const found = firstRowNorm.findIndex((c) => aliases.includes(c));
+        return found >= 0 ? found : -1;
+      };
+
+      const nameIdx = idxOf(['facultyname', 'staffname', 'name', 'fullname'], 0);
+      const emailIdx = idxOf(['emailstaffid', 'officialemail', 'email', 'staffid', 'id'], 1);
+      const deptIdx = idxOf(['department', 'dept', 'branch'], 2);
+      const desigIdx = idxOf(['designation', 'role', 'title'], 3);
+      const classesIdx = idxOf(['assignedclasses', 'classes', 'sections'], hasHeader ? -1 : 4);
+      const statusIdx = idxOf(['status', 'accountstatus'], hasHeader ? -1 : 5);
+
+      const parsedStaff = dataRows
+        .map((cols) => {
+          const name = (nameIdx >= 0 ? cols[nameIdx] : '')?.trim() || '';
+          const email = (emailIdx >= 0 ? cols[emailIdx] : '')?.trim() || '';
+          if (!name && !email) return null;
+          const rawClasses = (classesIdx >= 0 ? cols[classesIdx] : '')?.trim() || '';
+          const rawStatus = (statusIdx >= 0 ? cols[statusIdx] : '')?.trim().toLowerCase();
+          return {
+            name: name || email,
+            email: email || 'Unassigned',
+            department: (deptIdx >= 0 ? cols[deptIdx] : '')?.trim() || 'General',
+            designation: (desigIdx >= 0 ? cols[desigIdx] : '')?.trim() || 'Faculty',
+            assignedClasses: rawClasses
+              .split(/[;,]/)
+              .map((c) => c.trim())
+              .filter((c) => c && c.toLowerCase() !== 'unassigned'),
+            status: (rawStatus === 'suspended' ? 'Suspended' : 'Active') as 'Active' | 'Suspended',
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      if (parsedStaff.length === 0) {
+        notify('No valid staff rows found in the CSV file.');
+        return;
+      }
+      importAuthorizedStaff(parsedStaff);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleUploadStudentCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      const rows = parseCsvRows(content);
+      if (rows.length === 0) {
+        notify('The selected CSV file is empty.');
+        return;
+      }
+
+      const firstRowNorm = rows[0].map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, ''));
+      const hasHeader = firstRowNorm.some((c) =>
+        ['name', 'studentname', 'usn', 'rollno', 'usnrollno', 'email', 'branch', 'section'].includes(c)
+      );
+
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+      const idxOf = (aliases: string[], fallback: number): number => {
+        if (!hasHeader) return fallback;
+        const found = firstRowNorm.findIndex((c) => aliases.includes(c));
+        return found >= 0 ? found : -1;
+      };
+
+      const nameIdx = idxOf(['studentname', 'name', 'fullname'], 0);
+      const emailIdx = idxOf(['studentemail', 'email'], 1);
+      const rollIdx = idxOf(['usnrollno', 'usn', 'rollno', 'rollnumber', 'regno'], 2);
+      const branchIdx = idxOf(['branch', 'department', 'dept'], 3);
+      const semIdx = idxOf(['semester', 'sem'], 4);
+      const secIdx = idxOf(['section', 'sec'], 5);
+      const statusIdx = idxOf(['status', 'accountstatus'], 6);
+
+      const parsedStudents = dataRows
+        .map((cols) => {
+          const name = (nameIdx >= 0 ? cols[nameIdx] : '')?.trim() || '';
+          const email = (emailIdx >= 0 ? cols[emailIdx] : '')?.trim() || '';
+          const rollNo = ((rollIdx >= 0 ? cols[rollIdx] : '')?.trim() || '').toUpperCase();
+          if (!name && !rollNo && !email) return null;
+          const rawStatus = (statusIdx >= 0 ? cols[statusIdx] : '')?.trim().toLowerCase();
+          return {
+            name: name || rollNo || email,
+            email,
+            rollNo: rollNo || 'N/A',
+            branch: (branchIdx >= 0 ? cols[branchIdx] : '')?.trim() || 'CSE',
+            semester: (semIdx >= 0 ? cols[semIdx] : '')?.trim() || 'Semester 1',
+            section: ((secIdx >= 0 ? cols[secIdx] : '')?.trim() || 'A').replace(/^section\s+/i, ''),
+            status: (rawStatus === 'suspended' ? 'Suspended' : 'Active') as 'Active' | 'Suspended',
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      if (parsedStudents.length === 0) {
+        notify('No valid student rows found in the CSV file.');
+        return;
+      }
+      importAuthorizedStudents(parsedStudents);
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <DashboardShell
       roleLabel="College"
@@ -480,64 +748,113 @@ export const CollegeDashboard: React.FC = () => {
             <h1 className="font-display text-lg font-bold text-slate-950">
               College Profile &amp; Accreditation
             </h1>
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Institution Name
-                </label>
-                <input
-                  type="text"
-                  value={collegeProfile.name}
-                  onChange={(e) => updateCollegeProfile({ name: e.target.value })}
-                  placeholder="Enter college or university name"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
+            <form onSubmit={handleSaveCollegeProfile}>
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Institution Name
+                  </label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.name}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, name: e.target.value }))
+                    }
+                    placeholder="e.g. RV Institute of Technology"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.location}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, location: e.target.value }))
+                    }
+                    placeholder="e.g. Bengaluru, Karnataka"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Accreditation
+                  </label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.accreditation}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, accreditation: e.target.value }))
+                    }
+                    placeholder="e.g. NAAC A+ · Autonomous"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Placement Cell Email
+                  </label>
+                  <input
+                    type="email"
+                    value={collegeProfileDraft.placementEmail}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, placementEmail: e.target.value }))
+                    }
+                    placeholder="e.g. placements@rvit.edu.in"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
-                <input
-                  type="text"
-                  value={collegeProfile.location}
-                  onChange={(e) => updateCollegeProfile({ location: e.target.value })}
-                  placeholder="City, State"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollegeProfileDraft({
+                      name: 'RV Institute of Technology',
+                      location: 'Bengaluru, Karnataka',
+                      accreditation: 'NAAC A+ · Autonomous',
+                      placementEmail: 'placements@rvit.edu.in',
+                    })
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  Fill Sample Input
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+                >
+                  Save College Details
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Accreditation
-                </label>
-                <input
-                  type="text"
-                  value={collegeProfile.accreditation}
-                  onChange={(e) => updateCollegeProfile({ accreditation: e.target.value })}
-                  placeholder="e.g. NAAC A+ · Autonomous"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Placement Cell Email
-                </label>
-                <input
-                  type="email"
-                  value={collegeProfile.placementEmail}
-                  onChange={(e) => updateCollegeProfile({ placementEmail: e.target.value })}
-                  placeholder="placements@college.edu.in"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
+            </form>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
-                Authorized Staff Accounts
-              </h2>
-              <p className="text-xs text-slate-500">
-                Grant faculty access to manage classes, upload materials, and track student progress.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-950">
+                  Authorized Staff Accounts
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Grant faculty access to manage classes, upload materials, and track student progress.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setStaffForm({
+                    name: 'Dr. Ananya Rao',
+                    email: 'ananya.rao@college.edu.in',
+                    department: 'CSE',
+                    designation: 'Associate Professor',
+                    assignedClasses: '6th Sem A, 6th Sem B',
+                  })
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Fill Sample Input
+              </button>
             </div>
 
             <form
@@ -549,15 +866,15 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={staffForm.name}
                 onChange={(e) => setStaffForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Faculty Name"
+                placeholder="Faculty Name (e.g. Dr. Ananya Rao)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
-                type="email"
+                type="text"
                 required
                 value={staffForm.email}
                 onChange={(e) => setStaffForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="Official Email"
+                placeholder="Email or Staff ID (e.g. STAFF-104)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -571,7 +888,7 @@ export const CollegeDashboard: React.FC = () => {
                 type="text"
                 value={staffForm.assignedClasses}
                 onChange={(e) => setStaffForm((p) => ({ ...p, assignedClasses: e.target.value }))}
-                placeholder="Assigned classes (comma separated)"
+                placeholder="Classes (e.g. 6th Sem A, 6th Sem B)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <button
@@ -581,10 +898,47 @@ export const CollegeDashboard: React.FC = () => {
                 Authorize Staff
               </button>
             </form>
+          </div>
+
+          {/* Authorized Staff Data Rows (below Authorized Staff Accounts div) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-display text-sm font-bold text-slate-950">
+                  Authorized Staff List ({authorizedStaff.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Staff accounts authorized by the institution appear as rows below.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-colors">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleUploadStaffCsv}
+                    className="hidden"
+                  />
+                </label>
+                <a
+                  href="#download-authorized-staff"
+                  onClick={handleDownloadAuthorizedStaff}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Authorized Data
+                </a>
+                <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
+                  {activeStaffCount} Active
+                </span>
+              </div>
+            </div>
 
             {authorizedStaff.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No faculty accounts authorized yet. Add a faculty member above.
+              <p className="py-5 text-center text-xs text-slate-500">
+                No faculty accounts authorized yet. Use the form above to authorize a staff member.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -592,6 +946,7 @@ export const CollegeDashboard: React.FC = () => {
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
                       <th className="py-2.5 pr-4 font-semibold">Faculty Name</th>
+                      <th className="py-2.5 pr-4 font-semibold">Email / Staff ID</th>
                       <th className="py-2.5 pr-4 font-semibold">Department</th>
                       <th className="py-2.5 pr-4 font-semibold">Assigned Classes</th>
                       <th className="py-2.5 pr-4 font-semibold">Status</th>
@@ -599,36 +954,49 @@ export const CollegeDashboard: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {authorizedStaff.map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4">
-                          <p className="font-semibold text-slate-900">{s.name}</p>
-                          <p className="text-slate-500">{s.email}</p>
-                        </td>
-                        <td className="py-3 pr-4 text-slate-600">{s.department}</td>
-                        <td className="py-3 pr-4 text-slate-600">
-                          {s.assignedClasses.join(', ') || 'Unassigned'}
-                        </td>
-                        <td className="py-3 pr-4">
-                          <span
-                            className={`font-semibold ${
-                              s.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {s.status}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => toggleStaffStatus(s.id)}
-                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            {s.status === 'Active' ? 'Suspend' : 'Reactivate'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {authorizedStaff
+                      .filter((s) => {
+                        const q = searchQuery.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          s.name.toLowerCase().includes(q) ||
+                          s.email.toLowerCase().includes(q) ||
+                          s.department.toLowerCase().includes(q) ||
+                          s.assignedClasses.some((c) => c.toLowerCase().includes(q))
+                        );
+                      })
+                      .map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-4 font-semibold text-slate-900 whitespace-nowrap">
+                            {s.name}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-600">{s.email}</td>
+                          <td className="py-3 pr-4 text-slate-600">{s.department}</td>
+                          <td className="py-3 pr-4 text-slate-600">
+                            {s.assignedClasses.join(', ') || 'Unassigned'}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                                s.status === 'Active'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              {s.status}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => toggleStaffStatus(s.id)}
+                              className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              {s.status === 'Active' ? 'Suspend' : 'Reactivate'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
@@ -637,13 +1005,31 @@ export const CollegeDashboard: React.FC = () => {
 
           {/* Authorized Student Accounts */}
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
-                Authorized Student Accounts
-              </h2>
-              <p className="text-xs text-slate-500">
-                Pre-authorize official student accounts, USNs, and sections for campus access and event registrations.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-950">
+                  Authorized Student Accounts
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pre-authorize official student accounts, USNs, and sections for campus access and event registrations.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setStudentForm({
+                    name: 'Aarav Sharma',
+                    email: 'aarav.sharma@college.edu.in',
+                    rollNo: '1RV23CS001',
+                    branch: 'CSE',
+                    semester: 'Semester 5',
+                    section: 'A',
+                  })
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Fill Sample Input
+              </button>
             </div>
 
             <form
@@ -655,15 +1041,14 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={studentForm.name}
                 onChange={(e) => setStudentForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Student Name"
+                placeholder="Student Name (e.g. Aarav)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
                 type="email"
-                required
                 value={studentForm.email}
                 onChange={(e) => setStudentForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="Student Email"
+                placeholder="Email (e.g. aarav@college.edu)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -671,7 +1056,7 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={studentForm.rollNo}
                 onChange={(e) => setStudentForm((p) => ({ ...p, rollNo: e.target.value.toUpperCase() }))}
-                placeholder="USN / Roll No"
+                placeholder="USN (e.g. 1RV23CS001)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono"
               />
               <input
@@ -685,14 +1070,14 @@ export const CollegeDashboard: React.FC = () => {
                 type="text"
                 value={studentForm.semester}
                 onChange={(e) => setStudentForm((p) => ({ ...p, semester: e.target.value }))}
-                placeholder="Semester"
+                placeholder="Semester (e.g. Semester 5)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
                 type="text"
                 value={studentForm.section}
                 onChange={(e) => setStudentForm((p) => ({ ...p, section: e.target.value }))}
-                placeholder="Section"
+                placeholder="Section (e.g. A)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <button
@@ -702,10 +1087,47 @@ export const CollegeDashboard: React.FC = () => {
                 Authorize Student
               </button>
             </form>
+          </div>
+
+          {/* Authorized Student Data Rows (below Authorized Student Accounts div) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-display text-sm font-bold text-slate-950">
+                  Authorized Student List ({authorizedStudents.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Student accounts authorized by the institution appear as rows below.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-colors">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleUploadStudentCsv}
+                    className="hidden"
+                  />
+                </label>
+                <a
+                  href="#download-authorized-students"
+                  onClick={handleDownloadAuthorizedStudents}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Authorized Data
+                </a>
+                <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
+                  {activeStudentCount} Active
+                </span>
+              </div>
+            </div>
 
             {authorizedStudents.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No student accounts authorized yet. Add an official student above.
+              <p className="py-5 text-center text-xs text-slate-500">
+                No student accounts authorized yet. Use the form above to authorize a student.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -713,47 +1135,63 @@ export const CollegeDashboard: React.FC = () => {
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
                       <th className="py-2.5 pr-4 font-semibold">Student Name</th>
-                      <th className="py-2.5 pr-4 font-semibold">USN</th>
-                      <th className="py-2.5 pr-4 font-semibold">Branch &amp; Semester</th>
+                      <th className="py-2.5 pr-4 font-semibold">Email</th>
+                      <th className="py-2.5 pr-4 font-semibold">USN / Roll No</th>
+                      <th className="py-2.5 pr-4 font-semibold">Branch</th>
+                      <th className="py-2.5 pr-4 font-semibold">Semester</th>
                       <th className="py-2.5 pr-4 font-semibold">Section</th>
                       <th className="py-2.5 pr-4 font-semibold">Status</th>
                       <th className="py-2.5 text-right font-semibold">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {authorizedStudents.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4">
-                          <p className="font-semibold text-slate-900">{st.name}</p>
-                          <p className="text-slate-500">{st.email}</p>
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-slate-700">{st.rollNo}</td>
-                        <td className="py-3 pr-4 text-slate-600">
-                          {[st.branch, st.semester].filter(Boolean).join(' · ') || '—'}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-700 font-medium">
-                          {st.section ? `Section ${st.section}` : '—'}
-                        </td>
-                        <td className="py-3 pr-4">
-                          <span
-                            className={`font-semibold ${
-                              st.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {st.status}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => toggleStudentStatus(st.id)}
-                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            {st.status === 'Active' ? 'Suspend' : 'Reactivate'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {authorizedStudents
+                      .filter((st) => {
+                        const q = searchQuery.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          st.name.toLowerCase().includes(q) ||
+                          st.email.toLowerCase().includes(q) ||
+                          st.rollNo.toLowerCase().includes(q) ||
+                          st.branch.toLowerCase().includes(q) ||
+                          st.semester.toLowerCase().includes(q) ||
+                          st.section.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((st) => (
+                        <tr key={st.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-4 font-semibold text-slate-900 whitespace-nowrap">
+                            {st.name}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-600">{st.email || '—'}</td>
+                          <td className="py-3 pr-4 font-mono text-slate-700">{st.rollNo}</td>
+                          <td className="py-3 pr-4 text-slate-600">{st.branch || '—'}</td>
+                          <td className="py-3 pr-4 text-slate-600">{st.semester || '—'}</td>
+                          <td className="py-3 pr-4 text-slate-700 font-medium">
+                            {st.section ? `Section ${st.section}` : '—'}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                                st.status === 'Active'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              {st.status}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => toggleStudentStatus(st.id)}
+                              className="rounded-lg border border-slate-200 px-3 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              {st.status === 'Active' ? 'Suspend' : 'Reactivate'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
