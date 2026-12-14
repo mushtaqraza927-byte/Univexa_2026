@@ -318,6 +318,9 @@ const getInitialPersistedState = (): PersistedState => {
         authorizedStudents: Array.isArray(parsed.authorizedStudents)
           ? parsed.authorizedStudents
           : defaults.authorizedStudents,
+        pendingColleges: Array.isArray(parsed.pendingColleges)
+          ? parsed.pendingColleges
+          : defaults.pendingColleges,
         platformSettings: {
           ...INITIAL_PLATFORM_SETTINGS,
           ...(parsed.platformSettings || {}),
@@ -543,7 +546,17 @@ interface AppContextValue extends PersistedState {
   updateStudentMentorNote: (studentId: string, note: string) => void;
 
   // Admin actions
-  reviewPendingCollege: (id: string, status: 'Approved' | 'Rejected') => void;
+  addAuthorizedCollege: (college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>) => void;
+  importAuthorizedColleges: (
+    collegeList: Array<
+      Omit<PendingCollege, 'id' | 'appliedOn' | 'status'> & {
+        appliedOn?: string;
+        status?: PendingCollege['status'];
+      }
+    >
+  ) => void;
+  toggleCollegeStatus: (id: string) => void;
+  reviewPendingCollege: (id: string, status: 'Approved' | 'Rejected' | 'Suspended') => void;
   updateUserRoleOrStatus: (
     id: string,
     updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
@@ -759,10 +772,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               college: resolvedCollege,
             };
       } else if (role === 'college') {
+        const authorizedCollegeMatch = prev.pendingColleges.find(
+          (c) =>
+            c.status === 'Approved' &&
+            ((cleanEmail &&
+              (c.officialEmail.trim().toLowerCase() === cleanEmail.toLowerCase() ||
+                c.aisheCode.trim().toLowerCase() === cleanEmail.toLowerCase())) ||
+              (cleanCollege &&
+                normalizeCollegeName(c.name) === normalizeCollegeName(cleanCollege)))
+        );
         next.collegeProfile = {
           ...prev.collegeProfile,
-          name: cleanCollege || cleanName || prev.collegeProfile.name,
-          placementEmail: cleanEmail || prev.collegeProfile.placementEmail,
+          name: cleanCollege || cleanName || authorizedCollegeMatch?.name || prev.collegeProfile.name,
+          code: authorizedCollegeMatch?.aisheCode || prev.collegeProfile.code,
+          location: authorizedCollegeMatch?.location || prev.collegeProfile.location,
+          placementEmail:
+            cleanEmail || authorizedCollegeMatch?.officialEmail || prev.collegeProfile.placementEmail,
         };
       }
 
@@ -2009,7 +2034,86 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify('Mentor note saved for student.');
   };
 
-  const reviewPendingCollege = (id: string, status: 'Approved' | 'Rejected') => {
+  const addAuthorizedCollege = (
+    college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>
+  ) => {
+    const newCollege: PendingCollege = {
+      ...college,
+      id: `col-${Date.now()}`,
+      appliedOn: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      status: 'Approved',
+    };
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: [newCollege, ...prev.pendingColleges],
+      activityLogs: appendActivity(prev, `Authorized college account: ${college.name}`),
+    }));
+    notify(`Authorized college account created for ${college.name}`);
+  };
+
+  const importAuthorizedColleges = (
+    collegeList: Array<
+      Omit<PendingCollege, 'id' | 'appliedOn' | 'status'> & {
+        appliedOn?: string;
+        status?: PendingCollege['status'];
+      }
+    >
+  ) => {
+    if (collegeList.length === 0) return;
+    const timestamp = Date.now();
+    const todayLabel = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const newItems: PendingCollege[] = collegeList.map((college, idx) => {
+      const status: PendingCollege['status'] =
+        college.status === 'Pending' ||
+        college.status === 'Rejected' ||
+        college.status === 'Suspended'
+          ? college.status
+          : 'Approved';
+      return {
+        ...college,
+        id: `col-${timestamp}-${idx}`,
+        appliedOn: college.appliedOn?.trim() || todayLabel,
+        status,
+      };
+    });
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: [...newItems, ...prev.pendingColleges],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized ${newItems.length === 1 ? 'college' : 'colleges'} via CSV`
+      ),
+    }));
+    notify(
+      `Uploaded ${newItems.length} authorized college ${newItems.length === 1 ? 'row' : 'rows'}.`
+    );
+  };
+
+  const toggleCollegeStatus = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      pendingColleges: prev.pendingColleges.map((c) =>
+        c.id === id
+          ? { ...c, status: c.status === 'Approved' ? 'Suspended' : 'Approved' }
+          : c
+      ),
+      activityLogs: appendActivity(prev, 'Updated authorized college status'),
+    }));
+    notify('College account status updated.');
+  };
+
+  const reviewPendingCollege = (
+    id: string,
+    status: 'Approved' | 'Rejected' | 'Suspended'
+  ) => {
     setState((prev) => ({
       ...prev,
       pendingColleges: prev.pendingColleges.map((c) => (c.id === id ? { ...c, status } : c)),
@@ -2135,6 +2239,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateEventHackathon,
         addClassStudent,
         updateStudentMentorNote,
+        addAuthorizedCollege,
+        importAuthorizedColleges,
+        toggleCollegeStatus,
         reviewPendingCollege,
         updateUserRoleOrStatus,
         moderateReportedItem,

@@ -263,7 +263,7 @@ export interface PendingCollege {
   appliedOn: string;
   aisheCode: string;
   officialEmail: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Suspended';
 }
 
 export interface PlatformUserRecord {
