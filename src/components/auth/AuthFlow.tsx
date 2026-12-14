@@ -148,6 +148,49 @@ if (password.trim().length < 6) {
         return;
       }
     }
+        if (mode === 'login') {
+      if (!email.trim()) {
+        setErrorMsg('Please enter your email address.');
+        return;
+      }
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        if (error.code === 'invalid_credentials') {
+          setErrorMsg('Wrong email or password.');
+        } else if (error.code === 'email_not_confirmed') {
+          setErrorMsg('Please click the link in your email first, then log in.');
+        } else {
+          setErrorMsg(error.message);
+        }
+        return;
+      }
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('role, full_name, college, roll_no')
+        .eq('id', data.user.id)
+        .single();
+      if (profileError) {
+        await supabase.auth.signOut();
+        setErrorMsg('Could not load your profile: ' + profileError.message);
+        return;
+      }
+      if (profile.role !== selectedAuthRole) {
+        await supabase.auth.signOut();
+        setErrorMsg(`This is a ${profile.role} account. Please use the ${profile.role} login.`);
+        return;
+      }
+      loginAsRole(
+        profile.role as UserRole,
+        profile.full_name || undefined,
+        data.user.email,
+        profile.college || undefined,
+        profile.role === 'student' ? profile.roll_no || usn.trim() || undefined : undefined
+      );
+      return;
+    }
     loginAsRole(
       selectedAuthRole,
       fullName.trim() || undefined,
