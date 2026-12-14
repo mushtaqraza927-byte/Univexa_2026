@@ -552,13 +552,29 @@ export const AdminDashboard: React.FC = () => {
       {activeDashboardTab === 'colleges' && (
         <div className="space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div>
-              <h1 className="font-display text-lg font-bold text-slate-950">
-                Authorized College Accounts
-              </h1>
-              <p className="text-xs text-slate-500">
-                Authorize official college accounts, validate AISHE codes, and verify institutional domains for campus onboarding.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="font-display text-lg font-bold text-slate-950">
+                  Authorized College Accounts
+                </h1>
+                <p className="text-xs text-slate-500">
+                  Authorize official college accounts, validate AISHE codes, and verify institutional domains for campus onboarding.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setCollegeForm({
+                    name: 'RV Institute of Technology',
+                    officialEmail: 'registrar@rvit.edu.in',
+                    aisheCode: 'C-13289',
+                    location: 'Bengaluru, Karnataka',
+                  })
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Fill Sample Input
+              </button>
             </div>
 
             <form
@@ -570,7 +586,7 @@ export const AdminDashboard: React.FC = () => {
                 required
                 value={collegeForm.name}
                 onChange={(e) => setCollegeForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="College Name"
+                placeholder="College Name (e.g. RV Institute)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -578,7 +594,7 @@ export const AdminDashboard: React.FC = () => {
                 required
                 value={collegeForm.officialEmail}
                 onChange={(e) => setCollegeForm((p) => ({ ...p, officialEmail: e.target.value }))}
-                placeholder="Official Email or College ID"
+                placeholder="Email or ID (e.g. registrar@rvit.edu)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -587,14 +603,14 @@ export const AdminDashboard: React.FC = () => {
                 onChange={(e) =>
                   setCollegeForm((p) => ({ ...p, aisheCode: e.target.value.toUpperCase() }))
                 }
-                placeholder="AISHE / Institution Code"
+                placeholder="AISHE Code (e.g. C-13289)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono"
               />
               <input
                 type="text"
                 value={collegeForm.location}
                 onChange={(e) => setCollegeForm((p) => ({ ...p, location: e.target.value }))}
-                placeholder="Location (City, State)"
+                placeholder="Location (e.g. Bengaluru, KA)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <button
@@ -739,13 +755,13 @@ export const AdminDashboard: React.FC = () => {
                 Assign role permissions and suspend compromised or spam accounts.
               </p>
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 max-w-full">
               {(['all', 'student', 'staff', 'college', 'admin'] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setRoleFilter(r)}
-                  className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
+                  className={`rounded-md px-2.5 sm:px-3 py-1 text-xs font-medium capitalize whitespace-nowrap ${
                     roleFilter === r ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
                   }`}
                 >

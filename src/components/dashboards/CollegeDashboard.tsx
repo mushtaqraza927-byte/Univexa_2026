@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -85,6 +85,36 @@ export const CollegeDashboard: React.FC = () => {
   } = useAppState();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [collegeProfileDraft, setCollegeProfileDraft] = useState({
+    name: collegeProfile.name,
+    location: collegeProfile.location,
+    accreditation: collegeProfile.accreditation,
+    placementEmail: collegeProfile.placementEmail,
+  });
+
+  useEffect(() => {
+    setCollegeProfileDraft({
+      name: collegeProfile.name,
+      location: collegeProfile.location,
+      accreditation: collegeProfile.accreditation,
+      placementEmail: collegeProfile.placementEmail,
+    });
+  }, [
+    collegeProfile.name,
+    collegeProfile.location,
+    collegeProfile.accreditation,
+    collegeProfile.placementEmail,
+  ]);
+
+  const handleSaveCollegeProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateCollegeProfile({
+      name: collegeProfileDraft.name.trim(),
+      location: collegeProfileDraft.location.trim(),
+      accreditation: collegeProfileDraft.accreditation.trim(),
+      placementEmail: collegeProfileDraft.placementEmail.trim(),
+    });
+  };
 
   const collegeDisplayName = collegeProfile.name.trim() || 'College Portal';
   const normalizedCollegeName = normalizeCollegeName(collegeProfile.name);
@@ -718,64 +748,113 @@ export const CollegeDashboard: React.FC = () => {
             <h1 className="font-display text-lg font-bold text-slate-950">
               College Profile &amp; Accreditation
             </h1>
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Institution Name
-                </label>
-                <input
-                  type="text"
-                  value={collegeProfile.name}
-                  onChange={(e) => updateCollegeProfile({ name: e.target.value })}
-                  placeholder="Enter college or university name"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
+            <form onSubmit={handleSaveCollegeProfile}>
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Institution Name
+                  </label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.name}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, name: e.target.value }))
+                    }
+                    placeholder="e.g. RV Institute of Technology"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.location}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, location: e.target.value }))
+                    }
+                    placeholder="e.g. Bengaluru, Karnataka"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Accreditation
+                  </label>
+                  <input
+                    type="text"
+                    value={collegeProfileDraft.accreditation}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, accreditation: e.target.value }))
+                    }
+                    placeholder="e.g. NAAC A+ · Autonomous"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Placement Cell Email
+                  </label>
+                  <input
+                    type="email"
+                    value={collegeProfileDraft.placementEmail}
+                    onChange={(e) =>
+                      setCollegeProfileDraft((p) => ({ ...p, placementEmail: e.target.value }))
+                    }
+                    placeholder="e.g. placements@rvit.edu.in"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
-                <input
-                  type="text"
-                  value={collegeProfile.location}
-                  onChange={(e) => updateCollegeProfile({ location: e.target.value })}
-                  placeholder="City, State"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollegeProfileDraft({
+                      name: 'RV Institute of Technology',
+                      location: 'Bengaluru, Karnataka',
+                      accreditation: 'NAAC A+ · Autonomous',
+                      placementEmail: 'placements@rvit.edu.in',
+                    })
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  Fill Sample Input
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+                >
+                  Save College Details
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Accreditation
-                </label>
-                <input
-                  type="text"
-                  value={collegeProfile.accreditation}
-                  onChange={(e) => updateCollegeProfile({ accreditation: e.target.value })}
-                  placeholder="e.g. NAAC A+ · Autonomous"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Placement Cell Email
-                </label>
-                <input
-                  type="email"
-                  value={collegeProfile.placementEmail}
-                  onChange={(e) => updateCollegeProfile({ placementEmail: e.target.value })}
-                  placeholder="placements@college.edu.in"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
+            </form>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
-                Authorized Staff Accounts
-              </h2>
-              <p className="text-xs text-slate-500">
-                Grant faculty access to manage classes, upload materials, and track student progress.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-950">
+                  Authorized Staff Accounts
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Grant faculty access to manage classes, upload materials, and track student progress.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setStaffForm({
+                    name: 'Dr. Ananya Rao',
+                    email: 'ananya.rao@college.edu.in',
+                    department: 'CSE',
+                    designation: 'Associate Professor',
+                    assignedClasses: '6th Sem A, 6th Sem B',
+                  })
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Fill Sample Input
+              </button>
             </div>
 
             <form
@@ -787,7 +866,7 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={staffForm.name}
                 onChange={(e) => setStaffForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Faculty Name"
+                placeholder="Faculty Name (e.g. Dr. Ananya Rao)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -795,7 +874,7 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={staffForm.email}
                 onChange={(e) => setStaffForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="Official Email or Staff ID"
+                placeholder="Email or Staff ID (e.g. STAFF-104)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -809,7 +888,7 @@ export const CollegeDashboard: React.FC = () => {
                 type="text"
                 value={staffForm.assignedClasses}
                 onChange={(e) => setStaffForm((p) => ({ ...p, assignedClasses: e.target.value }))}
-                placeholder="Assigned classes (comma separated)"
+                placeholder="Classes (e.g. 6th Sem A, 6th Sem B)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <button
@@ -926,13 +1005,31 @@ export const CollegeDashboard: React.FC = () => {
 
           {/* Authorized Student Accounts */}
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
-                Authorized Student Accounts
-              </h2>
-              <p className="text-xs text-slate-500">
-                Pre-authorize official student accounts, USNs, and sections for campus access and event registrations.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-950">
+                  Authorized Student Accounts
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pre-authorize official student accounts, USNs, and sections for campus access and event registrations.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setStudentForm({
+                    name: 'Aarav Sharma',
+                    email: 'aarav.sharma@college.edu.in',
+                    rollNo: '1RV23CS001',
+                    branch: 'CSE',
+                    semester: 'Semester 5',
+                    section: 'A',
+                  })
+                }
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Fill Sample Input
+              </button>
             </div>
 
             <form
@@ -944,14 +1041,14 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={studentForm.name}
                 onChange={(e) => setStudentForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Student Name"
+                placeholder="Student Name (e.g. Aarav)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
                 type="email"
                 value={studentForm.email}
                 onChange={(e) => setStudentForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="Student Email"
+                placeholder="Email (e.g. aarav@college.edu)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
@@ -959,7 +1056,7 @@ export const CollegeDashboard: React.FC = () => {
                 required
                 value={studentForm.rollNo}
                 onChange={(e) => setStudentForm((p) => ({ ...p, rollNo: e.target.value.toUpperCase() }))}
-                placeholder="USN / Roll No"
+                placeholder="USN (e.g. 1RV23CS001)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono"
               />
               <input
@@ -973,14 +1070,14 @@ export const CollegeDashboard: React.FC = () => {
                 type="text"
                 value={studentForm.semester}
                 onChange={(e) => setStudentForm((p) => ({ ...p, semester: e.target.value }))}
-                placeholder="Semester"
+                placeholder="Semester (e.g. Semester 5)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <input
                 type="text"
                 value={studentForm.section}
                 onChange={(e) => setStudentForm((p) => ({ ...p, section: e.target.value }))}
-                placeholder="Section"
+                placeholder="Section (e.g. A)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
               />
               <button

@@ -875,24 +875,24 @@ export const StudentDashboard: React.FC = () => {
                   placeholder="Target role or milestone (e.g. Cloud Intern)"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={newGoalCompany}
                     onChange={(e) => setNewGoalCompany(e.target.value)}
                     placeholder="Target companies"
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
+                    className="w-full min-w-0 sm:flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                   <input
                     type="text"
                     value={newGoalTimeline}
                     onChange={(e) => setNewGoalTimeline(e.target.value)}
                     placeholder="Target date"
-                    className="w-28 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
+                    className="w-full min-w-0 sm:w-28 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    className="w-full sm:w-auto shrink-0 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
                   >
                     Add Goal
                   </button>
