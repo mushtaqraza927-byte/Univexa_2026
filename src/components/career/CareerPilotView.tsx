@@ -1,12 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Bot,
   CheckCircle2,
   Compass,
   FileText,
+  Loader2,
+  RotateCcw,
   Send,
+  Sparkles,
   Target,
+  Upload,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 
@@ -15,14 +22,121 @@ interface CareerPilotViewProps {
   staffMode?: boolean;
 }
 
+type AssistantRoleMode = 'strategist' | 'interviewer' | 'fast';
+
 interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
-  title?: string;
+  roleLabel?: string;
   body: string;
-  bullets?: string[];
-  sources?: string[];
 }
+
+const ASSISTANT_ROLES: {
+  id: AssistantRoleMode;
+  label: string;
+  badge: string;
+  description: string;
+  starterPrompts: string[];
+}[] = [
+  {
+    id: 'strategist',
+    label: 'Career Strategist',
+    badge: 'Balanced Reasoning',
+    description: 'Tailored roadmaps, skill-gap plans & placement prep',
+    starterPrompts: [
+      'Analyze my skill gaps for this role',
+      'Build a 12-week placement sprint',
+      'What portfolio projects should I build next?',
+    ],
+  },
+  {
+    id: 'interviewer',
+    label: 'Mock Interviewer',
+    badge: 'Deep Interactive',
+    description: 'Live technical & behavioral interview rounds with feedback',
+    starterPrompts: [
+      'Start a technical mock interview for my target role',
+      'Ask me a system design question and grade my answer',
+      'Run a behavioral HR round for campus placements',
+    ],
+  },
+  {
+    id: 'fast',
+    label: 'Quick Coach',
+    badge: 'Fast Mode',
+    description: 'Rapid ATS bullet rewrites & concise concept checks',
+    starterPrompts: [
+      'How do I improve my resume for placements?',
+      'Give me 5 rapid interview tips for this track',
+      'Summarize what recruiters test first in this role',
+    ],
+  },
+];
+
+const renderFormattedSegments = (text: string): React.ReactNode[] => {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-950">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-violet-800"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+};
+
+const AssistantMessageContent: React.FC<{ body: string }> = ({ body }) => {
+  const lines = body.split('\n');
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed text-slate-800">
+      {lines.map((rawLine, index) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={index} className="h-1" />;
+        }
+        if (/^###?\s+/.test(line)) {
+          return (
+            <h4 key={index} className="font-display text-sm font-bold text-slate-950 pt-1">
+              {renderFormattedSegments(line.replace(/^###?\s+/, ''))}
+            </h4>
+          );
+        }
+        if (/^[-*•]\s+/.test(line)) {
+          return (
+            <div key={index} className="flex items-start gap-2 pl-1 text-xs sm:text-[13px] text-slate-700">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-violet-600" />
+              <span>{renderFormattedSegments(line.replace(/^[-*•]\s+/, ''))}</span>
+            </div>
+          );
+        }
+        if (/^\d+[.)]\s+/.test(line)) {
+          const match = /^(\d+[.)])\s+(.*)$/.exec(line);
+          return (
+            <div key={index} className="flex items-start gap-2 pl-1 text-xs sm:text-[13px] text-slate-700">
+              <span className="font-mono text-[11px] font-semibold text-violet-700 shrink-0 mt-0.5">
+                {match?.[1]}
+              </span>
+              <span>{renderFormattedSegments(match?.[2] ?? line)}</span>
+            </div>
+          );
+        }
+        return <p key={index}>{renderFormattedSegments(line)}</p>;
+      })}
+    </div>
+  );
+};
 
 interface CareerTrack {
   id: string;
@@ -172,8 +286,12 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
     'assistant'
   );
   const [selectedTrackId, setSelectedTrackId] = useState<string>('fullstack');
+  const [roleMode, setRoleMode] = useState<AssistantRoleMode>('strategist');
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT);
   const [promptInput, setPromptInput] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const [checkedSkills, setCheckedSkills] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     studentProfile.skills.forEach((s) => {
@@ -183,6 +301,11 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
   });
   const [completedMilestones, setCompletedMilestones] = useState<Record<string, boolean>>({});
   const [resumeDraft, setResumeDraft] = useState('');
+  const [uploadedResumeFile, setUploadedResumeFile] = useState<{
+    name: string;
+    sizeLabel: string;
+  } | null>(null);
+  const [isExtractingResume, setIsExtractingResume] = useState(false);
   const [resumeFeedback, setResumeFeedback] = useState<{
     improvedBullets: string[];
     checklist: string[];
@@ -190,6 +313,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
 
   const selectedTrack =
     CAREER_TRACKS.find((t) => t.id === selectedTrackId) ?? CAREER_TRACKS[0];
+  const activeRoleMeta =
+    ASSISTANT_ROLES.find((r) => r.id === roleMode) ?? ASSISTANT_ROLES[0];
 
   const skillAnalysis = useMemo(() => {
     const acquired = selectedTrack.requiredSkills.filter((s) => checkedSkills[s]);
@@ -200,9 +325,25 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
     return { acquired, missing, readinessPct };
   }, [selectedTrack, checkedSkills]);
 
-  const sendAssistantPrompt = (customPrompt?: string) => {
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [messages, isGenerating]);
+
+  const sendAssistantPrompt = async (customPrompt?: string, overrideRole?: AssistantRoleMode) => {
+    if (isGenerating) return;
     const text = (customPrompt ?? promptInput).trim();
     if (!text) return;
+
+    const effectiveRole = overrideRole ?? roleMode;
+    const effectiveRoleMeta =
+      ASSISTANT_ROLES.find((r) => r.id === effectiveRole) ?? activeRoleMeta;
+
+    const priorHistory = messages.map((m) => ({
+      sender: m.sender,
+      body: m.body,
+    }));
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -210,56 +351,68 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       body: text,
     };
 
-    const lower = text.toLowerCase();
-    let reply: ChatMessage;
-
-    if (lower.includes('resume') || lower.includes('cv')) {
-      reply = {
-        id: `a-${Date.now() + 1}`,
-        sender: 'assistant',
-        title: 'Resume Optimization Guidance',
-        body: `For ${selectedTrack.label} roles, recruiters scan for quantified impact and concrete stack ownership within 8 seconds:`,
-        bullets: [
-          'Lead each project bullet with an action verb + system metric (e.g., "Reduced query latency by 38% using PostgreSQL indexing").',
-          `Highlight your strongest verified skills first: ${skillAnalysis.acquired.slice(0, 3).join(', ') || 'React, TypeScript, SQL'}.`,
-          'Include a live GitHub repo link and 1–2 intercollege hackathon achievements.',
-        ],
-        sources: ['Univexa Placement Cell ATS Rubric', 'Tech Interview Handbook'],
-      };
-    } else if (lower.includes('gap') || lower.includes('skill') || lower.includes('assess')) {
-      reply = {
-        id: `a-${Date.now() + 1}`,
-        sender: 'assistant',
-        title: `Skill Gap Summary for ${selectedTrack.label}`,
-        body: `Your current readiness is ${skillAnalysis.readinessPct}% (${skillAnalysis.acquired.length} of ${selectedTrack.requiredSkills.length} core skills verified).`,
-        bullets:
-          skillAnalysis.missing.length > 0
-            ? skillAnalysis.missing.map(
-                (gap) => `Priority Gap: ${gap} — complete 1 guided project module and add to GitHub.`
-              )
-            : ['All core track skills are checked! Focus on timed mock interviews and system design.'],
-        sources: ['CareerPilot Competency Matrix 2026'],
-      };
-    } else {
-      const semesterContext = studentProfile.semester.trim()
-        ? `${studentProfile.semester} `
-        : '';
-      reply = {
-        id: `a-${Date.now() + 1}`,
-        sender: 'assistant',
-        title: `Action Plan: ${selectedTrack.label}`,
-        body: `Here is a focused 3-step strategy tailored for your ${semesterContext}placement preparation:`,
-        bullets: [
-          `Close your top missing skills (${skillAnalysis.missing.slice(0, 2).join(', ') || 'System Design'}) over the next 4 weeks.`,
-          'Collaborate on an intercollege project in Univexa Projects to demonstrate version-controlled teamwork.',
-          'Participate in campus or intercollege hackathons to add verifiable deliverables to your portfolio.',
-        ],
-        sources: ['NPTEL Placement Prep Series', 'Univexa CareerPilot Curriculum'],
-      };
-    }
-
-    setMessages((prev) => [...prev, userMsg, reply]);
+    setChatError(null);
+    setMessages((prev) => [...prev, userMsg]);
     if (!customPrompt) setPromptInput('');
+    setIsGenerating(true);
+
+    const avgClassReadiness =
+      classStudents.length > 0
+        ? Math.round(
+            classStudents.reduce((acc, s) => acc + s.careerReadinessPct, 0) /
+              classStudents.length
+          )
+        : 0;
+
+    try {
+      const response = await fetch('/api/career-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: text,
+          history: priorHistory,
+          roleMode: effectiveRole,
+          context: {
+            targetTrack: selectedTrack.label,
+            readinessPct: skillAnalysis.readinessPct,
+            acquiredSkills: skillAnalysis.acquired,
+            missingSkills: skillAnalysis.missing,
+            studentName: studentProfile.name,
+            college: studentProfile.college,
+            branch: studentProfile.branch,
+            semester: studentProfile.semester,
+            cgpa: studentProfile.cgpa,
+            staffMode,
+            trackedStudentsCount: classStudents.length,
+            avgClassReadiness,
+          },
+        }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.reply) {
+        const errMsg =
+          payload.error || `Request failed (${response.status}). Please try again.`;
+        setChatError(errMsg);
+        return;
+      }
+
+      const assistantMsg: ChatMessage = {
+        id: `a-${Date.now()}`,
+        sender: 'assistant',
+        roleLabel: effectiveRoleMeta.label,
+        body: payload.reply,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch {
+      setChatError('Network error while contacting CareerPilot AI. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const analyzeResume = () => {
@@ -295,6 +448,105 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       ],
     });
     notify('Resume bullet improvements generated.');
+  };
+
+  const handleUploadResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const maxBytes = 4 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      notify('Please upload a resume file smaller than 4 MB.');
+      return;
+    }
+
+    const sizeLabel =
+      file.size < 1024 * 1024
+        ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+        : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+    const lowerName = file.name.toLowerCase();
+    const isPlainText =
+      file.type.startsWith('text/') || lowerName.endsWith('.txt') || lowerName.endsWith('.md');
+
+    if (isPlainText) {
+      try {
+        const content = (await file.text()).trim();
+        if (!content) {
+          notify('The selected resume file is empty.');
+          return;
+        }
+        setResumeDraft(content);
+        setUploadedResumeFile({ name: file.name, sizeLabel });
+        setResumeFeedback(null);
+        notify(`Loaded "${file.name}" into Resume Improver.`);
+      } catch {
+        notify('Unable to read the selected text file.');
+      }
+      return;
+    }
+
+    const supportedMime =
+      file.type === 'application/pdf' || lowerName.endsWith('.pdf')
+        ? 'application/pdf'
+        : file.type === 'image/png' || lowerName.endsWith('.png')
+        ? 'image/png'
+        : file.type === 'image/jpeg' || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')
+        ? 'image/jpeg'
+        : file.type === 'image/webp' || lowerName.endsWith('.webp')
+        ? 'image/webp'
+        : '';
+
+    if (!supportedMime) {
+      notify('Please upload a PDF, TXT, Markdown, or image (PNG/JPG) resume.');
+      return;
+    }
+
+    setIsExtractingResume(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('File read error'));
+        reader.readAsDataURL(file);
+      });
+
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      if (!base64Data) {
+        notify('Could not read the uploaded file.');
+        return;
+      }
+
+      const response = await fetch('/api/extract-resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: supportedMime,
+          base64Data,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.text) {
+        notify(payload.error || 'Could not extract text from this resume.');
+        return;
+      }
+
+      setResumeDraft(payload.text);
+      setUploadedResumeFile({ name: file.name, sizeLabel });
+      setResumeFeedback(null);
+      notify(`Extracted resume details from "${file.name}".`);
+    } catch {
+      notify('Failed to process the uploaded resume file.');
+    } finally {
+      setIsExtractingResume(false);
+    }
   };
 
   return (
@@ -415,32 +667,89 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       {activeTab === 'assistant' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
-                  <Bot className="h-4 w-4" />
+            <div className="border-b border-slate-100 px-4 sm:px-5 py-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+                    <Bot className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-bold text-slate-950">
+                      CareerPilot Gemini Assistant
+                    </h2>
+                    <p className="text-xs text-slate-500 truncate">
+                      {activeRoleMeta.description}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-950">CareerPilot Assistant</h2>
-                  <p className="text-xs text-slate-500">
-                    Structured roadmaps, skill-gap advice & placement prep
-                  </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-medium text-slate-500 tabular-nums">
+                    Track Match: {skillAnalysis.readinessPct}%
+                  </span>
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMessages([]);
+                        setChatError(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      New Chat
+                    </button>
+                  )}
                 </div>
               </div>
-              <span className="text-xs font-medium text-slate-500 tabular-nums">
-                Track Match: {skillAnalysis.readinessPct}%
-              </span>
+
+              {/* Assistant Role Mode Switcher */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ASSISTANT_ROLES.map((r) => {
+                  const selected = roleMode === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setRoleMode(r.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        selected
+                          ? 'border-violet-300 bg-violet-50 text-violet-800 font-semibold'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      {r.id === 'fast' ? (
+                        <Zap className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Sparkles className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>{r.label}</span>
+                      <span
+                        className={`text-[10px] ${
+                          selected ? 'text-violet-600' : 'text-slate-400'
+                        }`}
+                      >
+                        · {r.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="max-h-[430px] overflow-y-auto p-5 space-y-4 bg-slate-50/50">
+            <div
+              ref={chatScrollRef}
+              className="max-h-[430px] min-h-[260px] overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/50"
+            >
               {messages.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center">
+                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-6 sm:p-8 text-center">
                   <Bot className="mx-auto h-7 w-7 text-violet-600" />
                   <p className="mt-2 font-display text-sm font-bold text-slate-950">
-                    Ask CareerPilot to build your plan
+                    Chat with {activeRoleMeta.label}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-                    Select a target role above, mark your current skills in Skill Assessment, or choose a starter prompt below.
+                    Ask follow-up questions across turns. CareerPilot adapts to your{' '}
+                    <span className="font-semibold text-slate-700">{selectedTrack.label}</span>{' '}
+                    track and current skill gaps.
                   </p>
                 </div>
               ) : (
@@ -450,53 +759,58 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
                     className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-xl rounded-xl p-4 text-sm ${
+                      className={`max-w-xl rounded-xl p-3.5 sm:p-4 text-sm ${
                         m.sender === 'user'
                           ? 'bg-slate-900 text-white'
-                          : 'border border-slate-200 bg-white text-slate-800'
+                          : 'border border-slate-200 bg-white text-slate-800 shadow-2xs'
                       }`}
                     >
-                      {m.title && (
-                        <h3 className="font-display text-sm font-bold text-slate-950 mb-1.5">
-                          {m.title}
-                        </h3>
-                      )}
-                      <p className="leading-relaxed">{m.body}</p>
-                      {m.bullets && (
-                        <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                          {m.bullets.map((b, i) => (
-                            <li key={i} className="leading-relaxed">
-                              {b}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {m.sources && (
-                        <div className="mt-3 border-t border-slate-100 pt-2.5">
-                          <p className="text-[11px] font-semibold text-slate-500">Recommended Sources:</p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {m.sources.join(' · ')}
-                          </p>
+                      {m.sender === 'assistant' ? (
+                        <div>
+                          {m.roleLabel && (
+                            <p className="mb-1.5 text-[11px] font-semibold text-violet-700">
+                              {m.roleLabel}
+                            </p>
+                          )}
+                          <AssistantMessageContent body={m.body} />
                         </div>
+                      ) : (
+                        <p className="leading-relaxed whitespace-pre-wrap">{m.body}</p>
                       )}
                     </div>
                   </div>
                 ))
               )}
+
+              {isGenerating && (
+                <div className="flex justify-start">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-medium text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-700" />
+                    <span>{activeRoleMeta.label} is thinking...</span>
+                  </div>
+                </div>
+              )}
+
+              {chatError && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">Unable to get response</p>
+                    <p className="mt-0.5 leading-relaxed">{chatError}</p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-slate-200 bg-white p-4 space-y-3">
               <div className="flex flex-wrap gap-2">
-                {[
-                  'Analyze my skill gaps for this role',
-                  'How do I improve my resume for placements?',
-                  'Build a 12-week placement sprint',
-                ].map((q) => (
+                {activeRoleMeta.starterPrompts.map((q) => (
                   <button
                     key={q}
                     type="button"
+                    disabled={isGenerating}
                     onClick={() => sendAssistantPrompt(q)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800 transition-colors"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800 transition-colors disabled:opacity-50"
                   >
                     {q}
                   </button>
@@ -507,21 +821,27 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
                   e.preventDefault();
                   sendAssistantPrompt();
                 }}
-                className="flex items-center gap-2"
+                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
               >
                 <input
                   type="text"
                   value={promptInput}
+                  disabled={isGenerating}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="Ask CareerPilot about roadmaps, interviews, or skill gaps..."
-                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-600 focus:bg-white focus:outline-none"
+                  placeholder={`Ask ${activeRoleMeta.label} about ${selectedTrack.label}...`}
+                  className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-600 focus:bg-white focus:outline-none disabled:opacity-60"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors whitespace-nowrap shrink-0"
+                  disabled={isGenerating || !promptInput.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  Ask AI
+                  {isGenerating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  {isGenerating ? 'Sending...' : 'Ask AI'}
                 </button>
               </form>
             </div>
@@ -693,28 +1013,93 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       {activeTab === 'resume' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-            <div>
-              <h2 className="font-display text-base font-bold text-slate-950">
-                Your Current Resume Bullets
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Paste project descriptions or experience lines (one per line) to rewrite with impact metrics.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-950">
+                  Your Current Resume Bullets
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Upload your resume (PDF, TXT, MD, or image) or paste experience lines below to rewrite with impact metrics.
+                </p>
+              </div>
+              <label
+                className={`inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 transition-colors shrink-0 ${
+                  isExtractingResume
+                    ? 'opacity-60 cursor-wait'
+                    : 'cursor-pointer hover:bg-violet-100'
+                }`}
+              >
+                {isExtractingResume ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span>{isExtractingResume ? 'Extracting...' : 'Upload Resume'}</span>
+                <input
+                  type="file"
+                  accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.webp"
+                  disabled={isExtractingResume}
+                  onChange={handleUploadResume}
+                  className="hidden"
+                />
+              </label>
             </div>
+
+            {uploadedResumeFile && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-violet-700" />
+                  <span className="truncate font-medium text-slate-800">
+                    {uploadedResumeFile.name}
+                  </span>
+                  <span className="shrink-0 text-slate-400">({uploadedResumeFile.sizeLabel})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUploadedResumeFile(null)}
+                  aria-label="Dismiss uploaded file badge"
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             <textarea
               rows={7}
               value={resumeDraft}
               onChange={(e) => setResumeDraft(e.target.value)}
-              placeholder="Paste your project descriptions or experience lines (one per line)..."
+              placeholder="Upload a resume file above or paste your project descriptions and experience lines (one per line)..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-600 focus:bg-white focus:outline-none leading-relaxed"
             />
-            <button
-              type="button"
-              onClick={analyzeResume}
-              className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors"
-            >
-              Generate ATS Improvements
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={analyzeResume}
+                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors"
+              >
+                Generate ATS Improvements
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!resumeDraft.trim()) {
+                    notify('Enter at least one project or experience line first.');
+                    return;
+                  }
+                  setRoleMode('fast');
+                  setActiveTab('assistant');
+                  void sendAssistantPrompt(
+                    `Rewrite and improve these resume bullets for ${selectedTrack.label} roles:\n${resumeDraft.trim()}`,
+                    'fast'
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs font-semibold text-violet-800 hover:bg-violet-100 transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Review with Gemini Chat
+              </button>
+            </div>
           </div>
 
           <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
