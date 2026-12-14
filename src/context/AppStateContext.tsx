@@ -794,7 +794,35 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Logged out.');
   };
+  useEffect(() => {
+    let cancelled = false;
 
+    const restoreSession = async () => {
+      const { data } = await supabase.auth.getSession();
+      const user = data.session?.user;
+      if (!user || cancelled) return;
+
+      const { data: profile, error } = await supabase
+        .from('profiles')
+        .select('role, full_name, college, roll_no')
+        .eq('id', user.id)
+        .single();
+      if (error || !profile || cancelled) return;
+
+      loginAsRole(
+        profile.role as UserRole,
+        profile.full_name || undefined,
+        user.email,
+        profile.college || undefined,
+        profile.role === 'student' ? profile.roll_no || undefined : undefined
+      );
+    };
+
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const clearWorkspaceData = () => {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
