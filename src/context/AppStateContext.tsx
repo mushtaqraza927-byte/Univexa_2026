@@ -312,6 +312,12 @@ const getInitialPersistedState = (): PersistedState => {
           ...INITIAL_COLLEGE_PROFILE,
           ...(parsed.collegeProfile || {}),
         },
+        authorizedStaff: Array.isArray(parsed.authorizedStaff)
+          ? parsed.authorizedStaff
+          : defaults.authorizedStaff,
+        authorizedStudents: Array.isArray(parsed.authorizedStudents)
+          ? parsed.authorizedStudents
+          : defaults.authorizedStudents,
         platformSettings: {
           ...INITIAL_PLATFORM_SETTINGS,
           ...(parsed.platformSettings || {}),
@@ -516,8 +522,14 @@ interface AppContextValue extends PersistedState {
   updateCollegeProfile: (updates: Partial<CollegeProfile>) => void;
   updateStaffProfile: (updates: Partial<StaffProfile>) => void;
   addAuthorizedStaff: (staff: Omit<AuthorizedStaff, 'id' | 'status'>) => void;
+  importAuthorizedStaff: (
+    staffList: Array<Omit<AuthorizedStaff, 'id' | 'status'> & { status?: AuthorizedStaff['status'] }>
+  ) => void;
   toggleStaffStatus: (id: string) => void;
   addAuthorizedStudent: (student: Omit<AuthorizedStudent, 'id' | 'status'>) => void;
+  importAuthorizedStudents: (
+    studentList: Array<Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }>
+  ) => void;
   toggleStudentStatus: (id: string) => void;
   addAnnouncement: (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => void;
   addEventHackathon: (
@@ -1812,6 +1824,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notify(`Authorized staff account created for ${staff.name}`);
   };
 
+  const importAuthorizedStaff = (
+    staffList: Array<Omit<AuthorizedStaff, 'id' | 'status'> & { status?: AuthorizedStaff['status'] }>
+  ) => {
+    if (staffList.length === 0) return;
+    const timestamp = Date.now();
+    const newItems: AuthorizedStaff[] = staffList.map((staff, idx) => ({
+      ...staff,
+      id: `st-${timestamp}-${idx}`,
+      status: staff.status === 'Suspended' ? 'Suspended' : 'Active',
+    }));
+    setState((prev) => ({
+      ...prev,
+      authorizedStaff: [...newItems, ...prev.authorizedStaff],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized staff ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
+      ),
+    }));
+    notify(`Uploaded ${newItems.length} authorized staff ${newItems.length === 1 ? 'row' : 'rows'}.`);
+  };
+
   const toggleStaffStatus = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -1834,6 +1867,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activityLogs: appendActivity(prev, `Authorized student account: ${student.name} (${student.rollNo})`),
     }));
     notify(`Authorized student account created for ${student.name}`);
+  };
+
+  const importAuthorizedStudents = (
+    studentList: Array<Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }>
+  ) => {
+    if (studentList.length === 0) return;
+    const timestamp = Date.now();
+    const newItems: AuthorizedStudent[] = studentList.map((student, idx) => ({
+      ...student,
+      id: `astu-${timestamp}-${idx}`,
+      status: student.status === 'Suspended' ? 'Suspended' : 'Active',
+    }));
+    setState((prev) => ({
+      ...prev,
+      authorizedStudents: [...newItems, ...prev.authorizedStudents],
+      activityLogs: appendActivity(
+        prev,
+        `Imported ${newItems.length} authorized student ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
+      ),
+    }));
+    notify(`Uploaded ${newItems.length} authorized student ${newItems.length === 1 ? 'row' : 'rows'}.`);
   };
 
   const toggleStudentStatus = (id: string) => {
@@ -2071,8 +2125,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         applyPlacement,
         updateCollegeProfile,
         addAuthorizedStaff,
+        importAuthorizedStaff,
         toggleStaffStatus,
         addAuthorizedStudent,
+        importAuthorizedStudents,
         toggleStudentStatus,
         addAnnouncement,
         addEventHackathon,
