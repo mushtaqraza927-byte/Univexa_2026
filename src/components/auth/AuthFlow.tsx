@@ -12,7 +12,7 @@ import {
   User,
   UserCheck,
 } from 'lucide-react';
-import { useAppState } from '../../context/AppStateContext';
+import { useAppState, normalizeCollegeName } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
 
@@ -83,6 +83,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     collegeProfile,
     registeredStudents,
     authorizedStaff,
+    authorizedStudents,
     pendingColleges,
     navigateTo,
     canGoBack,
@@ -139,24 +140,57 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     if (mode === 'login') {
       const cleanEmail = email.trim().toLowerCase();
       const cleanUsn = usn.trim().toLowerCase();
-      const existingRegistered =
-        selectedAuthRole === 'student'
-          ? registeredStudents.some(
-              (s) =>
-                (cleanEmail && s.email.trim().toLowerCase() === cleanEmail) ||
-                (cleanUsn && s.rollNo.trim().toLowerCase() === cleanUsn)
-            )
-          : selectedAuthRole === 'staff'
-          ? authorizedStaff.some((st) => st.email.trim().toLowerCase() === cleanEmail)
-          : selectedAuthRole === 'college'
-          ? pendingColleges.some((c) => c.officialEmail.trim().toLowerCase() === cleanEmail)
-          : true; // admin or others
 
-      if (!existingRegistered && cleanEmail) {
-        setErrorMsg(
-          `No account found for "${email.trim()}". Please register first if you are using Univexa for the first time.`
+      if (selectedAuthRole === 'staff') {
+        const staffMatch = authorizedStaff.find(
+          (st) => st.email.trim().toLowerCase() === cleanEmail && st.status === 'Active'
         );
-        return;
+        if (!staffMatch) {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+      } else if (selectedAuthRole === 'student') {
+        const studentMatch = authorizedStudents.find(
+          (stu) =>
+            (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail) ||
+            (cleanUsn && stu.rollNo.trim().toLowerCase() === cleanUsn)
+        );
+        if (!studentMatch || studentMatch.status !== 'Active') {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+        if (
+          collegeName.trim() &&
+          collegeProfile.name.trim() &&
+          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeProfile.name)
+        ) {
+          setErrorMsg('U are not Authorized By institute');
+          return;
+        }
+      } else if (selectedAuthRole === 'college') {
+        const collegeMatch = pendingColleges.find(
+          (c) =>
+            (c.officialEmail.trim().toLowerCase() === cleanEmail ||
+              c.aisheCode.trim().toLowerCase() === cleanEmail) &&
+            c.status === 'Approved'
+        );
+        if (!collegeMatch) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
+        if (
+          collegeName.trim() &&
+          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeMatch.name)
+        ) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
+      } else {
+        const isAuthorizedAdmin = selectedAuthRole === 'admin' ? cleanEmail.includes('@') : true;
+        if (!isAuthorizedAdmin) {
+          setErrorMsg('U are not Authorized By Admin');
+          return;
+        }
       }
     }
 
