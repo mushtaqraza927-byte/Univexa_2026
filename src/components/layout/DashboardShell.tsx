@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
 
 export interface NavItem {
@@ -57,7 +56,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
     setActiveDashboardTab,
     canGoBack,
     goBack,
-    loginAsRole,
     logout,
     notifications,
     markNotificationRead,
@@ -411,35 +409,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               {profileOpen && (
                 <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-lg z-30">
                   <p className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400">
-                    Switch Role Workspace
+                    Active Workspace
                   </p>
-                  {(
-                    [
-                      { id: 'student', label: 'Student Dashboard' },
-                      { id: 'college', label: 'College Dashboard' },
-                      { id: 'staff', label: 'Staff Dashboard' },
-                      ...(activeRole === 'admin'
-                        ? [{ id: 'admin' as UserRole, label: 'Admin Dashboard' }]
-                        : []),
-                    ] as { id: UserRole; label: string }[]
-                  ).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        loginAsRole(r.id);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium ${
-                        activeRole === r.id
-                          ? 'bg-blue-50 text-blue-700 font-semibold'
-                          : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span>{r.label}</span>
-                      {activeRole === r.id && <span>Active</span>}
-                    </button>
-                  ))}
+                  <div className="flex w-full items-center justify-between rounded-lg bg-blue-50 px-2.5 py-2 text-xs font-semibold text-blue-700">
+                    <span>{roleLabel} Dashboard</span>
+                    <span>Active</span>
+                  </div>
 
                   <div className="my-1.5 border-t border-slate-100" />
                   <button
