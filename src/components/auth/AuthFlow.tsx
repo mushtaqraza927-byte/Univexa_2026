@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
-  Hash,
   Lock,
   Mail,
   ShieldCheck,
@@ -82,6 +81,9 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     selectedAuthRole,
     setSelectedAuthRole,
     collegeProfile,
+    registeredStudents,
+    authorizedStaff,
+    pendingColleges,
     navigateTo,
     canGoBack,
     goBack,
@@ -110,6 +112,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please enter your credentials to continue.');
       return;
     }
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const identifier = email.trim();
+    const allowsIdInstead = selectedAuthRole === 'college' || selectedAuthRole === 'staff';
+
+    if (identifier && !allowsIdInstead && !emailPattern.test(identifier)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+    if (password.trim().length < 8) {
+      setErrorMsg('Password must consist of at least 8 characters.');
+      return;
+    }
     if (mode === 'register' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
       return;
@@ -122,6 +136,30 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please enter your College / Institution Name.');
       return;
     }
+    if (mode === 'login') {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanUsn = usn.trim().toLowerCase();
+      const existingRegistered =
+        selectedAuthRole === 'student'
+          ? registeredStudents.some(
+              (s) =>
+                (cleanEmail && s.email.trim().toLowerCase() === cleanEmail) ||
+                (cleanUsn && s.rollNo.trim().toLowerCase() === cleanUsn)
+            )
+          : selectedAuthRole === 'staff'
+          ? authorizedStaff.some((st) => st.email.trim().toLowerCase() === cleanEmail)
+          : selectedAuthRole === 'college'
+          ? pendingColleges.some((c) => c.officialEmail.trim().toLowerCase() === cleanEmail)
+          : true; // admin or others
+
+      if (!existingRegistered && cleanEmail) {
+        setErrorMsg(
+          `No account found for "${email.trim()}". Please register first if you are using Univexa for the first time.`
+        );
+        return;
+      }
+    }
+
     loginAsRole(
       selectedAuthRole,
       fullName.trim() || undefined,
@@ -260,7 +298,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">USN</label>
                 <div className="relative">
-                  <Hash className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={usn}
