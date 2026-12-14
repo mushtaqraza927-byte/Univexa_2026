@@ -109,18 +109,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     if (!hasStudentIdentifier || !password.trim()) {
       setErrorMsg('Please enter your credentials to continue.');
       return;
-    }const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const identifier = email.trim();
-const allowsIdInstead = selectedAuthRole === 'college' || selectedAuthRole === 'staff';
-
-if (identifier && !allowsIdInstead && !emailPattern.test(identifier)) {
-  setErrorMsg('Please enter a valid email address.');
-  return;
-}
-if (password.trim().length < 6) {
-  setErrorMsg('Password must be at least 6 characters long.');
-  return;
-}
+    }
     if (mode === 'register' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
       return;
