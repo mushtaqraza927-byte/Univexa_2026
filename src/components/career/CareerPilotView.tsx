@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
+import { apiFetch } from '../../lib/apiClient';
 
 interface CareerPilotViewProps {
   explorerMode?: boolean;
@@ -281,7 +282,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
   explorerMode = false,
   staffMode = false,
 }) => {
-  const { studentProfile, classStudents, navigateTo, canGoBack, goBack, notify } = useAppState();
+  const { currentUserId, studentProfile, classStudents, navigateTo, canGoBack, goBack, notify } =
+    useAppState();
   const [activeTab, setActiveTab] = useState<'assistant' | 'skills' | 'roadmap' | 'resume'>(
     'assistant'
   );
@@ -306,10 +308,15 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
     sizeLabel: string;
   } | null>(null);
   const [isExtractingResume, setIsExtractingResume] = useState(false);
+  const [isAnalyzingResume, setIsAnalyzingResume] = useState(false);
   const [resumeFeedback, setResumeFeedback] = useState<{
+    atsScore?: number;
+    summary?: string;
     improvedBullets: string[];
+    missingKeywords?: string[];
     checklist: string[];
   } | null>(null);
+  const sessionLoadedRef = useRef(false);
 
   const selectedTrack =
     CAREER_TRACKS.find((t) => t.id === selectedTrackId) ?? CAREER_TRACKS[0];
@@ -324,6 +331,125 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
     );
     return { acquired, missing, readinessPct };
   }, [selectedTrack, checkedSkills]);
+
+  // Sync verified profile skills as they hydrate
+  useEffect(() => {
+    if (studentProfile.skills.length === 0) return;
+    setCheckedSkills((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      studentProfile.skills.forEach((s) => {
+        if (!next[s.name]) {
+          next[s.name] = true;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [studentProfile.skills]);
+
+  // Load persisted CareerPilot session & chat history for authenticated users
+  useEffect(() => {
+    sessionLoadedRef.current = false;
+    if (!currentUserId) {
+      sessionLoadedRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await apiFetch<{
+          session: {
+            targetTrack?: string;
+            roleMode?: AssistantRoleMode;
+            resumeText?: string;
+            roadmapCompletedSteps?: string[];
+          } | null;
+          messages: Array<{
+            id: string;
+            sender: 'user' | 'assistant';
+            body: string;
+            roleMode?: AssistantRoleMode;
+          }>;
+        }>('/api/career/session');
+
+        if (cancelled) return;
+
+        if (data.session) {
+          const matchedTrack = CAREER_TRACKS.find(
+            (t) =>
+              t.id === data.session?.targetTrack || t.label === data.session?.targetTrack
+          );
+          if (matchedTrack) setSelectedTrackId(matchedTrack.id);
+          if (
+            data.session.roleMode === 'strategist' ||
+            data.session.roleMode === 'interviewer' ||
+            data.session.roleMode === 'fast'
+          ) {
+            setRoleMode(data.session.roleMode);
+          }
+          if (typeof data.session.resumeText === 'string' && data.session.resumeText) {
+            setResumeDraft(data.session.resumeText);
+          }
+          if (Array.isArray(data.session.roadmapCompletedSteps)) {
+            const milestoneMap: Record<string, boolean> = {};
+            data.session.roadmapCompletedSteps.forEach((step) => {
+              milestoneMap[step] = true;
+            });
+            setCompletedMilestones(milestoneMap);
+          }
+        }
+
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          setMessages(
+            data.messages.map((m) => ({
+              id: m.id,
+              sender: m.sender,
+              body: m.body,
+              roleLabel:
+                m.sender === 'assistant'
+                  ? ASSISTANT_ROLES.find((r) => r.id === m.roleMode)?.label ||
+                    'Career Strategist'
+                  : undefined,
+            }))
+          );
+        }
+      } catch {
+        // Non-blocking fallback
+      } finally {
+        if (!cancelled) {
+          sessionLoadedRef.current = true;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId]);
+
+  // Persist CareerPilot track, role mode, roadmap progress, and resume draft
+  useEffect(() => {
+    if (!currentUserId || !sessionLoadedRef.current) return;
+    const completedSteps = Object.keys(completedMilestones).filter(
+      (k) => completedMilestones[k]
+    );
+
+    const timer = setTimeout(() => {
+      void apiFetch('/api/career/session', {
+        method: 'PUT',
+        body: JSON.stringify({
+          targetTrack: selectedTrack.label,
+          roleMode,
+          resumeText: resumeDraft,
+          roadmapCompletedSteps: completedSteps,
+        }),
+      }).catch(() => {});
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [currentUserId, selectedTrack.label, roleMode, completedMilestones, resumeDraft]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -365,9 +491,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         : 0;
 
     try {
-      const response = await fetch('/api/career-chat', {
+      const payload = await apiFetch<{ reply?: string; error?: string }>('/api/career-chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
           history: priorHistory,
@@ -389,15 +514,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         }),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as {
-        reply?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !payload.reply) {
-        const errMsg =
-          payload.error || `Request failed (${response.status}). Please try again.`;
-        setChatError(errMsg);
+      if (!payload.reply) {
+        setChatError('CareerPilot received an empty response. Please try again.');
         return;
       }
 
@@ -408,46 +526,55 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         body: payload.reply,
       };
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch {
-      setChatError('Network error while contacting CareerPilot AI. Please try again.');
+    } catch (err) {
+      setChatError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach CareerPilot AI right now. Please try again.'
+      );
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const analyzeResume = () => {
-    const lines = resumeDraft
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    if (lines.length === 0) {
-      notify('Enter at least one project or experience line first.');
+  const analyzeResume = async () => {
+    const trimmed = resumeDraft.trim();
+    if (trimmed.length < 10) {
+      notify('Enter at least one detailed project or experience line first.');
       return;
     }
 
-    const actionVerbs = ['Architected', 'Implemented', 'Engineered', 'Developed', 'Delivered'];
-    const improved = lines.map((line, index) => {
-      const cleaned = line
-        .replace(/^(i\s+)?(built|worked on|did|know|made|created)\s+/i, '')
-        .replace(/\.$/, '');
-      const verb = actionVerbs[index % actionVerbs.length];
-      return `${verb} ${cleaned}, adding measurable scope, clear ownership, and verifiable outcomes for ${selectedTrack.label} screening.`;
-    });
+    setIsAnalyzingResume(true);
+    try {
+      const res = await apiFetch<{
+        atsScore?: number;
+        summary?: string;
+        improvedBullets?: string[];
+        missingKeywords?: string[];
+        actionChecklist?: string[];
+      }>('/api/career/resume-improve', {
+        method: 'POST',
+        body: JSON.stringify({
+          resumeText: trimmed,
+          targetTrack: selectedTrack.label,
+          acquiredSkills: skillAnalysis.acquired,
+          missingSkills: skillAnalysis.missing,
+        }),
+      });
 
-    const skillsList =
-      skillAnalysis.acquired.slice(0, 4).join(' · ') ||
-      selectedTrack.requiredSkills.slice(0, 3).join(' · ');
-
-    setResumeFeedback({
-      improvedBullets: improved,
-      checklist: [
-        'Replaced passive phrasing with strong engineering action verbs.',
-        'Structured bullets around deliverable scope and measurable outcomes (replace placeholders with your actual metrics).',
-        `Recommended skills to surface in header: ${skillsList}.`,
-      ],
-    });
-    notify('Resume bullet improvements generated.');
+      setResumeFeedback({
+        atsScore: typeof res.atsScore === 'number' ? res.atsScore : undefined,
+        summary: res.summary,
+        improvedBullets: Array.isArray(res.improvedBullets) ? res.improvedBullets : [],
+        missingKeywords: Array.isArray(res.missingKeywords) ? res.missingKeywords : [],
+        checklist: Array.isArray(res.actionChecklist) ? res.actionChecklist : [],
+      });
+      notify('AI-powered ATS resume analysis generated.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to analyze resume right now.');
+    } finally {
+      setIsAnalyzingResume(false);
+    }
   };
 
   const handleUploadResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -518,9 +645,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         return;
       }
 
-      const response = await fetch('/api/extract-resume', {
+      const payload = await apiFetch<{ text?: string; error?: string }>('/api/extract-resume', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fileName: file.name,
           mimeType: supportedMime,
@@ -528,13 +654,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
         }),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as {
-        text?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !payload.text) {
-        notify(payload.error || 'Could not extract text from this resume.');
+      if (!payload.text) {
+        notify('Could not extract text from this resume.');
         return;
       }
 
@@ -542,8 +663,8 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
       setUploadedResumeFile({ name: file.name, sizeLabel });
       setResumeFeedback(null);
       notify(`Extracted resume details from "${file.name}".`);
-    } catch {
-      notify('Failed to process the uploaded resume file.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to process the uploaded resume file.');
     } finally {
       setIsExtractingResume(false);
     }
@@ -1075,10 +1196,12 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                disabled={isAnalyzingResume}
                 onClick={analyzeResume}
-                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors disabled:opacity-60"
               >
-                Generate ATS Improvements
+                {isAnalyzingResume && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {isAnalyzingResume ? 'Analyzing with Gemini...' : 'Generate ATS Improvements'}
               </button>
               <button
                 type="button"
@@ -1103,9 +1226,16 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
           </div>
 
           <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-            <h2 className="font-display text-base font-bold text-slate-950">
-              CareerPilot Rewritten Suggestions
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-slate-950">
+                CareerPilot Rewritten Suggestions
+              </h2>
+              {typeof resumeFeedback?.atsScore === 'number' && (
+                <span className="rounded-md bg-violet-50 border border-violet-200 px-2.5 py-1 text-xs font-semibold text-violet-800 tabular-nums">
+                  ATS Score: {resumeFeedback.atsScore}/100
+                </span>
+              )}
+            </div>
             {!resumeFeedback ? (
               <div className="rounded-lg bg-slate-50 p-6 text-center">
                 <p className="text-xs text-slate-600">
@@ -1114,6 +1244,11 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
               </div>
             ) : (
               <div className="space-y-4">
+                {resumeFeedback.summary && (
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 leading-relaxed">
+                    {resumeFeedback.summary}
+                  </p>
+                )}
                 <div className="space-y-2.5">
                   {resumeFeedback.improvedBullets.map((b, i) => (
                     <div key={i} className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs text-slate-800 leading-relaxed">
@@ -1121,6 +1256,14 @@ export const CareerPilotView: React.FC<CareerPilotViewProps> = ({
                     </div>
                   ))}
                 </div>
+                {resumeFeedback.missingKeywords && resumeFeedback.missingKeywords.length > 0 && (
+                  <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-800">Missing High-Impact Keywords</p>
+                    <p className="text-xs text-slate-600">
+                      {resumeFeedback.missingKeywords.join(' · ')}
+                    </p>
+                  </div>
+                )}
                 <div className="border-t border-slate-100 pt-3 space-y-1.5">
                   <p className="text-xs font-semibold text-slate-800">Audit Notes</p>
                   {resumeFeedback.checklist.map((c, i) => (

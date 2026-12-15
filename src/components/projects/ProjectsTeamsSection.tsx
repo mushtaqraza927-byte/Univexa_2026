@@ -78,6 +78,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
   externalSearch = '',
 }) => {
   const {
+    currentUserId,
     studentProfile,
     registeredStudents,
     events,
@@ -114,7 +115,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
     reason: '',
   });
 
-  const currentStudentKey = getStudentIdentityKey(studentProfile);
+  const currentStudentKey = currentUserId || getStudentIdentityKey(studentProfile);
   const currentName = studentProfile.name.trim() || 'Student';
   const currentEmail = studentProfile.email.trim();
   const currentCollege = studentProfile.college.trim() || 'Univexa Campus';

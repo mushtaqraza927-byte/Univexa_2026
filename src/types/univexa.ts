@@ -54,7 +54,9 @@ export interface StudyMaterial {
   fileName?: string;
   fileSize?: number;
   fileMimeType?: string;
+  filePath?: string;
   fileDataUrl?: string;
+  fileObj?: File;
 }
 
 export interface CommunityComment {
@@ -77,6 +79,7 @@ export interface CommunityPost {
   content: string;
   tags: string[];
   imageUrl?: string;
+  imagePath?: string;
   createdAt: string;
   likes: number;
   shares?: number;
@@ -182,6 +185,7 @@ export interface EventHackathon {
   registeredByKeys?: string[];
   formLink?: string;
   imageUrl?: string;
+  imagePath?: string;
   description: string;
 }
 
@@ -328,4 +332,12 @@ export interface ActivityLogEntry {
   id: string;
   event: string;
   time: string;
+}
+
+export interface PublicCollegeItem {
+  id: string;
+  name: string;
+  location: string;
+  aisheCode: string;
+  accreditation?: string;
 }

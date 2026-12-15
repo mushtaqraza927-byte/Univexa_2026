@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
+import { apiFetch } from '../../lib/apiClient';
 import { UserRole } from '../../types/univexa';
 import { DynamicEcosystemLogo, UnivexaLogo } from '../common/BrandMark';
 
@@ -24,6 +25,8 @@ export const HomePage: React.FC = () => {
   const { activeRole, navigateTo, notify, reportSuspiciousOpportunity } = useAppState();
   const [contactOpen, setContactOpen] = useState(false);
   const [contactSent, setContactSent] = useState(false);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactError, setContactError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSent, setReportSent] = useState(false);
   const [authPromptFeature, setAuthPromptFeature] = useState<'community' | 'career' | null>(null);
@@ -50,13 +53,28 @@ export const HomePage: React.FC = () => {
     setAuthPromptFeature(feature);
   };
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setContactError('');
     if (!contactForm.name.trim() || !contactForm.email.includes('@') || !contactForm.message.trim()) {
       return;
     }
-    setContactSent(true);
-    notify('Message sent to the Univexa team.');
+    setContactSubmitting(true);
+    try {
+      await apiFetch('/api/public/contact', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify(contactForm),
+      });
+      setContactSent(true);
+      notify('Message sent to the Univexa team.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send message right now.';
+      setContactError(msg);
+      notify(msg);
+    } finally {
+      setContactSubmitting(false);
+    }
   };
 
   const handleReportSubmit = (e: React.FormEvent) => {
@@ -579,13 +597,17 @@ export const HomePage: React.FC = () => {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
+                {contactError && (
+                  <p className="text-xs font-medium text-rose-600">{contactError}</p>
+                )}
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2">
                   <span className="text-xs text-slate-500 text-center sm:text-left">support@univexa.in</span>
                   <button
                     type="submit"
-                    className="w-full sm:w-auto rounded-lg bg-blue-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                    disabled={contactSubmitting}
+                    className="w-full sm:w-auto rounded-lg bg-blue-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                   >
-                    Send Message
+                    {contactSubmitting ? 'Sending...' : 'Send Message'}
                   </button>
                 </div>
               </form>

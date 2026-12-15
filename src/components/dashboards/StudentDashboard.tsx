@@ -42,6 +42,7 @@ const STUDENT_NAV: NavItem[] = [
 
 export const StudentDashboard: React.FC = () => {
   const {
+    currentUserId,
     studentProfile,
     studyMaterials,
     communities,
@@ -117,7 +118,7 @@ export const StudentDashboard: React.FC = () => {
   const displayName = studentProfile.name.trim() || 'Student';
   const firstName = studentProfile.name.trim().split(/\s+/)[0] || '';
   const displayCollege = studentProfile.college.trim() || 'Univexa Campus';
-  const studentOwnerKey = getStudentIdentityKey(studentProfile);
+  const studentOwnerKey = currentUserId || getStudentIdentityKey(studentProfile);
 
   const filteredEvents = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_ANNOUNCEMENTS,
@@ -22,6 +22,8 @@ import {
   INITIAL_STUDY_MATERIALS,
   INITIAL_SUSPICIOUS_OPPORTUNITIES,
 } from '../data/seedData';
+import { apiFetch, dataUrlToFile, uploadSignedFile } from '../lib/apiClient';
+import { isSupabaseConfigured, supabase } from '../supabaseClient.js';
 import {
   ActivityLogEntry,
   AppPage,
@@ -31,7 +33,6 @@ import {
   CollegeAnnouncement,
   CollegeProfile,
   CommunityGroup,
-  CommunityJoinRequest,
   CommunityPost,
   EventHackathon,
   NotificationItem,
@@ -39,8 +40,8 @@ import {
   PlacementOpportunity,
   PlatformSettings,
   PlatformUserRecord,
-  ProjectJoinRequest,
   ProjectListing,
+  PublicCollegeItem,
   RegisteredStudentRecord,
   ReportedItem,
   StaffProfile,
@@ -50,11 +51,17 @@ import {
   UserRole,
 } from '../types/univexa';
 
+const LEGACY_STORAGE_KEY = 'univexa_frontend_state_v1';
+const STORAGE_KEY = 'univexa_frontend_state_v2';
+const OAUTH_PENDING_ROLE_KEY = 'univexa_pending_oauth_role';
+
 export const getStudentIdentityKey = (profile: {
+  id?: string;
   email?: string;
   rollNo?: string;
   name?: string;
 }): string => {
+  if (profile.id?.trim()) return profile.id.trim();
   const email = profile.email?.trim().toLowerCase();
   if (email) return `student:${email}`;
   const rollNo = profile.rollNo?.trim().toLowerCase();
@@ -94,82 +101,7 @@ export const normalizeSafeExternalUrl = (raw?: string): string => {
   }
 };
 
-const upsertRegisteredStudent = (
-  list: RegisteredStudentRecord[],
-  profile: StudentProfile,
-  previousKey?: string,
-  preserveMissingFields = true
-): RegisteredStudentRecord[] => {
-  const cleanEmail = profile.email.trim();
-  const cleanName = profile.name.trim();
-  const cleanRoll = profile.rollNo.trim();
-  if (
-    !cleanEmail &&
-    !cleanName &&
-    !cleanRoll &&
-    !profile.college.trim() &&
-    !profile.section.trim() &&
-    profile.skills.length === 0
-  ) {
-    return list;
-  }
-  const studentKey = getStudentIdentityKey(profile);
-  const matchIndex = list.findIndex(
-    (item) =>
-      item.studentKey === studentKey ||
-      (previousKey && item.studentKey === previousKey) ||
-      (cleanEmail && item.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
-      (cleanRoll &&
-        item.rollNo.trim().toLowerCase() === cleanRoll.toLowerCase() &&
-        (!item.email.trim() || !cleanEmail))
-  );
-
-  const existing = matchIndex >= 0 ? list[matchIndex] : null;
-  const pickField = (incoming: string, fallback: string) => {
-    const trimmed = incoming.trim();
-    if (trimmed) return trimmed;
-    return preserveMissingFields ? fallback : '';
-  };
-
-  const nextRecord: RegisteredStudentRecord = {
-    id: existing ? existing.id : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    studentKey,
-    name: cleanName || (existing ? existing.name : 'Student'),
-    email: pickField(profile.email, existing ? existing.email : ''),
-    rollNo: pickField(profile.rollNo, existing ? existing.rollNo : ''),
-    college: pickField(profile.college, existing ? existing.college : ''),
-    branch: pickField(profile.branch, existing ? existing.branch : ''),
-    semester: pickField(profile.semester, existing ? existing.semester : ''),
-    section: pickField(profile.section, existing ? existing.section : ''),
-    cgpa: pickField(profile.cgpa, existing ? existing.cgpa : ''),
-    bio: pickField(profile.bio, existing ? existing.bio : ''),
-    skills: Array.isArray(profile.skills) ? profile.skills : [],
-    eventsJoinedCount: existing ? (existing.eventsJoinedCount ?? 0) : 0,
-    registeredAt: existing
-      ? existing.registeredAt
-      : new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-  };
-
-  if (matchIndex >= 0) {
-    return list.map((item, idx) => (idx === matchIndex ? nextRecord : item));
-  }
-  return [nextRecord, ...list];
-};
-
-const syncStudentEventCounts = (
-  students: RegisteredStudentRecord[],
-  events: EventHackathon[]
-): RegisteredStudentRecord[] => {
-  if (events.length === 0) return students;
-  return students.map((stu) => ({
-    ...stu,
-    eventsJoinedCount: events.filter((ev) =>
-      Array.isArray(ev.registeredByKeys) ? ev.registeredByKeys.includes(stu.studentKey) : false
-    ).length,
-  }));
-};
-
-interface PersistedState {
+interface WorkspaceState {
   studentProfile: StudentProfile;
   registeredStudents: RegisteredStudentRecord[];
   staffProfile: StaffProfile;
@@ -194,210 +126,42 @@ interface PersistedState {
   activeUserEmail?: string;
 }
 
-const LEGACY_STORAGE_KEY = 'univexa_frontend_state_v1';
-const STORAGE_KEY = 'univexa_frontend_state_v2';
+const createEmptyState = (): WorkspaceState => ({
+  studentProfile: INITIAL_STUDENT_PROFILE,
+  registeredStudents: INITIAL_REGISTERED_STUDENTS,
+  staffProfile: INITIAL_STAFF_PROFILE,
+  studyMaterials: INITIAL_STUDY_MATERIALS,
+  communityPosts: INITIAL_COMMUNITY_POSTS,
+  communities: INITIAL_COMMUNITIES,
+  projects: INITIAL_PROJECTS,
+  events: INITIAL_EVENTS,
+  placements: INITIAL_PLACEMENTS,
+  collegeProfile: INITIAL_COLLEGE_PROFILE,
+  authorizedStaff: INITIAL_AUTHORIZED_STAFF,
+  authorizedStudents: INITIAL_AUTHORIZED_STUDENTS,
+  announcements: INITIAL_ANNOUNCEMENTS,
+  classStudents: INITIAL_CLASS_STUDENTS,
+  pendingColleges: INITIAL_PENDING_COLLEGES,
+  platformUsers: INITIAL_PLATFORM_USERS,
+  reportedItems: INITIAL_REPORTED_ITEMS,
+  suspiciousOpportunities: INITIAL_SUSPICIOUS_OPPORTUNITIES,
+  platformSettings: INITIAL_PLATFORM_SETTINGS,
+  notifications: INITIAL_NOTIFICATIONS,
+  activityLogs: INITIAL_ACTIVITY_LOGS,
+  activeUserEmail: '',
+});
 
-const getInitialPersistedState = (): PersistedState => {
-  const defaults: PersistedState = {
-    studentProfile: INITIAL_STUDENT_PROFILE,
-    registeredStudents: INITIAL_REGISTERED_STUDENTS,
-    staffProfile: INITIAL_STAFF_PROFILE,
-    studyMaterials: INITIAL_STUDY_MATERIALS,
-    communityPosts: INITIAL_COMMUNITY_POSTS,
-    communities: INITIAL_COMMUNITIES,
-    projects: INITIAL_PROJECTS,
-    events: INITIAL_EVENTS,
-    placements: INITIAL_PLACEMENTS,
-    collegeProfile: INITIAL_COLLEGE_PROFILE,
-    authorizedStaff: INITIAL_AUTHORIZED_STAFF,
-    authorizedStudents: INITIAL_AUTHORIZED_STUDENTS,
-    announcements: INITIAL_ANNOUNCEMENTS,
-    classStudents: INITIAL_CLASS_STUDENTS,
-    pendingColleges: INITIAL_PENDING_COLLEGES,
-    platformUsers: INITIAL_PLATFORM_USERS,
-    reportedItems: INITIAL_REPORTED_ITEMS,
-    suspiciousOpportunities: INITIAL_SUSPICIOUS_OPPORTUNITIES,
-    platformSettings: INITIAL_PLATFORM_SETTINGS,
-    notifications: INITIAL_NOTIFICATIONS,
-    activityLogs: INITIAL_ACTIVITY_LOGS,
-    activeUserEmail: '',
+interface BootstrapResponse extends Partial<WorkspaceState> {
+  user?: {
+    id: string;
+    email: string;
+    fullName: string;
+    role: UserRole;
+    accountStatus: string;
+    collegeId: string | null;
+    collegeName: string;
   };
-  try {
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      const normalizedStudentProfile: StudentProfile = {
-        ...INITIAL_STUDENT_PROFILE,
-        ...(parsed.studentProfile || {}),
-        skills: Array.isArray(parsed.studentProfile?.skills) ? parsed.studentProfile.skills : [],
-        goals: Array.isArray(parsed.studentProfile?.goals) ? parsed.studentProfile.goals : [],
-      };
-      let normalizedRegisteredStudents: RegisteredStudentRecord[] = Array.isArray(
-        parsed.registeredStudents
-      )
-        ? parsed.registeredStudents.map((s) => ({
-            ...s,
-            studentKey: s.studentKey || getStudentIdentityKey(s),
-            name: s.name ?? 'Student',
-            email: s.email ?? '',
-            rollNo: s.rollNo ?? '',
-            college: s.college ?? '',
-            branch: s.branch ?? '',
-            semester: s.semester ?? '',
-            section: s.section ?? '',
-            cgpa: s.cgpa ?? '',
-            bio: s.bio ?? '',
-            skills: Array.isArray(s.skills) ? s.skills : [],
-            registeredAt: s.registeredAt ?? 'Registered',
-          }))
-        : defaults.registeredStudents;
-
-      const activeStudentKey = getStudentIdentityKey(normalizedStudentProfile);
-      const normalizedEvents: EventHackathon[] = Array.isArray(parsed.events)
-        ? parsed.events.map((ev) => {
-            const registeredByKeys = Array.isArray(ev.registeredByKeys)
-              ? ev.registeredByKeys
-              : ev.registered && activeStudentKey !== 'student:anonymous'
-              ? [activeStudentKey]
-              : [];
-            return {
-              ...ev,
-              formLink: normalizeSafeExternalUrl(ev.formLink) || undefined,
-              registeredByKeys,
-              registered: registeredByKeys.includes(activeStudentKey),
-            };
-          })
-        : defaults.events;
-
-      normalizedRegisteredStudents = syncStudentEventCounts(
-        upsertRegisteredStudent(normalizedRegisteredStudents, normalizedStudentProfile),
-        normalizedEvents
-      );
-
-      const savedCollegeName = (parsed.collegeProfile?.name || '').trim();
-      const normalizedAnnouncements: CollegeAnnouncement[] = Array.isArray(parsed.announcements)
-        ? parsed.announcements.map((an) => {
-            const rawAnnCollege = (
-              an.college ||
-              an.author?.replace(/\s+Office$/i, '') ||
-              ''
-            ).trim();
-            const isPlaceholder =
-              !rawAnnCollege || normalizeCollegeName(rawAnnCollege) === 'college portal';
-            const resolvedCollege = isPlaceholder && savedCollegeName ? savedCollegeName : rawAnnCollege;
-            return {
-              ...an,
-              college: resolvedCollege || undefined,
-              author:
-                isPlaceholder && savedCollegeName
-                  ? `${savedCollegeName} Office`
-                  : an.author,
-            };
-          })
-        : defaults.announcements;
-
-      return {
-        ...defaults,
-        ...parsed,
-        studentProfile: normalizedStudentProfile,
-        registeredStudents: normalizedRegisteredStudents,
-        events: normalizedEvents,
-        announcements: normalizedAnnouncements,
-        staffProfile: {
-          ...INITIAL_STAFF_PROFILE,
-          ...(parsed.staffProfile || {}),
-        },
-        collegeProfile: {
-          ...INITIAL_COLLEGE_PROFILE,
-          ...(parsed.collegeProfile || {}),
-        },
-        authorizedStaff: Array.isArray(parsed.authorizedStaff)
-          ? parsed.authorizedStaff
-          : defaults.authorizedStaff,
-        authorizedStudents: Array.isArray(parsed.authorizedStudents)
-          ? parsed.authorizedStudents
-          : defaults.authorizedStudents,
-        pendingColleges: Array.isArray(parsed.pendingColleges)
-          ? parsed.pendingColleges
-          : defaults.pendingColleges,
-        platformSettings: {
-          ...INITIAL_PLATFORM_SETTINGS,
-          ...(parsed.platformSettings || {}),
-        },
-        communityPosts: Array.isArray(parsed.communityPosts)
-          ? parsed.communityPosts.map((p) => ({
-              ...p,
-              author: p.author ?? 'Member',
-              authorEmail: p.authorEmail ?? '',
-              college: p.college ?? '',
-              content: p.content ?? '',
-              tags: Array.isArray(p.tags) ? p.tags : [],
-              comments: Array.isArray(p.comments) ? p.comments : [],
-              likes: typeof p.likes === 'number' ? p.likes : 0,
-            }))
-          : defaults.communityPosts,
-        communities: Array.isArray(parsed.communities)
-          ? parsed.communities.map((g) => {
-              const fallbackKey =
-                g.joined && activeStudentKey !== 'student:anonymous' ? [activeStudentKey] : [];
-              const memberKeys = Array.isArray(g.memberKeys)
-                ? g.memberKeys
-                : g.ownerKey && g.joined
-                ? Array.from(new Set([g.ownerKey, ...fallbackKey]))
-                : fallbackKey;
-              return {
-                ...g,
-                memberKeys,
-                joinRequests: Array.isArray(g.joinRequests) ? g.joinRequests : [],
-                joined:
-                  memberKeys.includes(activeStudentKey) ||
-                  (Boolean(g.ownerKey) && g.ownerKey === activeStudentKey),
-              };
-            })
-          : defaults.communities,
-        projects: Array.isArray(parsed.projects)
-          ? parsed.projects.map((pr) => {
-              const members = Array.isArray(pr.members) ? pr.members : [];
-              const maxMembers =
-                typeof pr.maxMembers === 'number' && pr.maxMembers > 0 ? pr.maxMembers : 4;
-              return {
-                ...pr,
-                title: pr.title ?? 'Untitled Project',
-                lead: pr.lead ?? 'Student',
-                ownerKey: pr.ownerKey ?? '',
-                ownerEmail: pr.ownerEmail ?? '',
-                college: pr.college ?? '',
-                domain: pr.domain ?? 'General',
-                lookingFor: Array.isArray(pr.lookingFor) ? pr.lookingFor : [],
-                techStack: Array.isArray(pr.techStack) ? pr.techStack : [],
-                timeline: pr.timeline ?? '',
-                maxMembers,
-                teamSize: pr.teamSize ?? `${members.length || 1} / ${maxMembers} members`,
-                description: pr.description ?? '',
-                status: pr.status === 'Completed' ? 'Completed' : 'Active',
-                members,
-                joinRequests: Array.isArray(pr.joinRequests) ? pr.joinRequests : [],
-                createdAt: pr.createdAt ?? 'Recently',
-              };
-            })
-          : defaults.projects,
-        studyMaterials: Array.isArray(parsed.studyMaterials)
-          ? parsed.studyMaterials
-          : defaults.studyMaterials,
-        suspiciousOpportunities: Array.isArray(parsed.suspiciousOpportunities)
-          ? parsed.suspiciousOpportunities
-          : defaults.suspiciousOpportunities,
-        notifications: Array.isArray(parsed.notifications)
-          ? parsed.notifications
-          : defaults.notifications,
-      };
-    }
-  } catch {
-    // Fallback to clean empty state when storage is unavailable
-  }
-  return defaults;
-};
+}
 
 interface ToastMessage {
   id: string;
@@ -411,7 +175,10 @@ interface NavSnapshot {
   activeDashboardTab: string;
 }
 
-interface AppContextValue extends PersistedState {
+interface AppContextValue extends WorkspaceState {
+  currentUserId: string | null;
+  authInitializing: boolean;
+  publicColleges: PublicCollegeItem[];
   page: AppPage;
   activeRole: UserRole | null;
   selectedAuthRole: UserRole;
@@ -422,6 +189,11 @@ interface AppContextValue extends PersistedState {
   goBack: () => void;
   setSelectedAuthRole: (role: UserRole) => void;
   setActiveDashboardTab: (tab: string) => void;
+  bootstrapWorkspace: (options?: {
+    redirectToDashboard?: boolean;
+    preferredRole?: UserRole;
+  }) => Promise<UserRole | null>;
+  refreshPublicDirectory: () => Promise<void>;
   loginAsRole: (
     role: UserRole,
     customName?: string,
@@ -429,7 +201,7 @@ interface AppContextValue extends PersistedState {
     customCollege?: string,
     customUsn?: string
   ) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   notify: (text: string) => void;
   dismissToast: (id: string) => void;
   clearWorkspaceData: () => void;
@@ -592,7 +364,10 @@ interface AppContextValue extends PersistedState {
 const AppStateContext = createContext<AppContextValue | null>(null);
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PersistedState>(getInitialPersistedState);
+  const [state, setState] = useState<WorkspaceState>(createEmptyState);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [authInitializing, setAuthInitializing] = useState<boolean>(true);
+  const [publicColleges, setPublicColleges] = useState<PublicCollegeItem[]>([]);
   const [page, setPage] = useState<AppPage>('home');
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
   const [selectedAuthRole, setSelectedAuthRole] = useState<UserRole>('student');
@@ -610,55 +385,227 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
   currentNavRef.current = { page, activeRole, selectedAuthRole, activeDashboardTab };
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const realtimeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Fallback: strip large inline file payloads if localStorage quota is exceeded
-      try {
-        const compactState: PersistedState = {
-          ...state,
-          studyMaterials: state.studyMaterials.map(({ fileDataUrl: _omit, ...rest }) => rest),
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(compactState));
-      } catch {
-        // Ignore storage quota issues
-      }
-    }
-  }, [state]);
-
-  const notify = (text: string) => {
+  const notify = useCallback((text: string) => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { id, text }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  };
+    }, 3600);
+  }, []);
 
-  const dismissToast = (id: string) => {
+  const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
-  const appendActivity = (prev: PersistedState, event: string): ActivityLogEntry[] => [
-    { id: `act-${Date.now()}`, event, time: 'Just now' },
-    ...prev.activityLogs.slice(0, 19),
-  ];
+  const refreshPublicDirectory = useCallback(async () => {
+    try {
+      const [colRes, setRes] = await Promise.all([
+        apiFetch<{ colleges: PublicCollegeItem[] }>('/api/public/colleges', { skipAuth: true }),
+        apiFetch<{ maintenanceBanner?: string; maxUploadSizeMb?: number }>('/api/public/settings', {
+          skipAuth: true,
+        }),
+      ]);
+      if (Array.isArray(colRes.colleges)) {
+        setPublicColleges(colRes.colleges);
+      }
+      setState((prev) => ({
+        ...prev,
+        platformSettings: {
+          ...prev.platformSettings,
+          maintenanceBanner: setRes.maintenanceBanner ?? prev.platformSettings.maintenanceBanner,
+          maxUploadSizeMb: setRes.maxUploadSizeMb ?? prev.platformSettings.maxUploadSizeMb,
+        },
+      }));
+    } catch {
+      // Backend might be restarting or Supabase unconfigured yet
+    }
+  }, []);
 
-  const pushNotification = (
-    prev: PersistedState,
-    title: string,
-    detail: string
-  ): NotificationItem[] => [
-    {
-      id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title,
-      detail,
-      time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-      read: false,
+  const bootstrapWorkspace = useCallback(
+    async (options?: { redirectToDashboard?: boolean; preferredRole?: UserRole }): Promise<UserRole | null> => {
+      try {
+        const data = await apiFetch<BootstrapResponse>('/api/auth/bootstrap');
+        const userRole = data.user?.role ?? options?.preferredRole ?? 'student';
+        const userId = data.user?.id ?? null;
+
+        setCurrentUserId(userId);
+        setActiveRole(userRole);
+        setSelectedAuthRole(userRole);
+        setState((prev) => ({
+          ...prev,
+          studentProfile: data.studentProfile ?? prev.studentProfile,
+          staffProfile: data.staffProfile ?? prev.staffProfile,
+          collegeProfile: data.collegeProfile ?? prev.collegeProfile,
+          studyMaterials: data.studyMaterials ?? prev.studyMaterials,
+          communities: data.communities ?? prev.communities,
+          communityPosts: data.communityPosts ?? prev.communityPosts,
+          projects: data.projects ?? prev.projects,
+          events: data.events ?? prev.events,
+          placements: data.placements ?? prev.placements,
+          announcements: data.announcements ?? prev.announcements,
+          registeredStudents: data.registeredStudents ?? prev.registeredStudents,
+          classStudents: data.classStudents ?? prev.classStudents,
+          authorizedStaff: data.authorizedStaff ?? prev.authorizedStaff,
+          authorizedStudents: data.authorizedStudents ?? prev.authorizedStudents,
+          pendingColleges: data.pendingColleges ?? prev.pendingColleges,
+          platformUsers: data.platformUsers ?? prev.platformUsers,
+          reportedItems: data.reportedItems ?? prev.reportedItems,
+          suspiciousOpportunities: data.suspiciousOpportunities ?? prev.suspiciousOpportunities,
+          platformSettings: data.platformSettings ?? prev.platformSettings,
+          notifications: data.notifications ?? prev.notifications,
+          activityLogs: data.activityLogs ?? prev.activityLogs,
+          activeUserEmail: data.user?.email ?? prev.activeUserEmail,
+        }));
+
+        if (options?.redirectToDashboard) {
+          const targetTab =
+            pendingAuthTarget && pendingAuthTarget.role === userRole
+              ? pendingAuthTarget.tab
+              : 'overview';
+          setActiveDashboardTabState(targetTab);
+          setPendingAuthTarget(null);
+          setPage('dashboard');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        return userRole;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to load workspace data.';
+        notify(msg);
+        return null;
+      }
     },
-    ...prev.notifications.slice(0, 24),
-  ];
+    [notify, pendingAuthTarget]
+  );
+
+  // Initial session hydration + Supabase Auth listener + clean up legacy localStorage
+  useEffect(() => {
+    try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+
+    void refreshPublicDirectory();
+
+    if (!isSupabaseConfigured) {
+      setAuthInitializing(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const hydrateFromSession = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const session = data.session;
+        if (!session || cancelled) {
+          setAuthInitializing(false);
+          return;
+        }
+
+        // Complete OAuth onboarding if returning from Google redirect
+        let pendingRole: UserRole | null = null;
+        try {
+          const savedRole = sessionStorage.getItem(OAUTH_PENDING_ROLE_KEY) as UserRole | null;
+          if (savedRole && ['student', 'college', 'staff', 'admin'].includes(savedRole)) {
+            pendingRole = savedRole;
+            sessionStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+          }
+        } catch {
+          // Ignore sessionStorage issues
+        }
+
+        if (pendingRole) {
+          try {
+            await apiFetch('/api/auth/complete-onboarding', {
+              method: 'POST',
+              body: JSON.stringify({
+                mode: 'login',
+                requestedRole: pendingRole,
+                fullName:
+                  (session.user.user_metadata?.full_name as string | undefined) ||
+                  (session.user.user_metadata?.name as string | undefined) ||
+                  '',
+              }),
+            });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Account authorization pending.';
+            notify(msg);
+          }
+        }
+
+        if (!cancelled) {
+          await bootstrapWorkspace({
+            redirectToDashboard: Boolean(pendingRole) || window.location.hash.includes('access_token'),
+            preferredRole: pendingRole ?? undefined,
+          });
+        }
+      } finally {
+        if (!cancelled) setAuthInitializing(false);
+      }
+    };
+
+    void hydrateFromSession();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setCurrentUserId(null);
+        setActiveRole(null);
+        setState(createEmptyState());
+        setPage('home');
+        setActiveDashboardTabState('overview');
+      } else if (event === 'TOKEN_REFRESHED') {
+        void bootstrapWorkspace();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      authSub.subscription.unsubscribe();
+    };
+  }, [bootstrapWorkspace, notify, refreshPublicDirectory]);
+
+  // Supabase Realtime subscriptions for live collaboration when signed in
+  useEffect(() => {
+    if (!isSupabaseConfigured || !currentUserId) return;
+
+    const scheduleSync = () => {
+      if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
+      realtimeTimerRef.current = setTimeout(() => {
+        void bootstrapWorkspace();
+      }, 650);
+    };
+
+    const channel = supabase
+      .channel(`univexa-live-${currentUserId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_posts' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_comments' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_join_requests' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_join_requests' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, scheduleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'college_announcements' }, scheduleSync)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${currentUserId}`,
+        },
+        scheduleSync
+      )
+      .subscribe();
+
+    return () => {
+      if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
+      void supabase.removeChannel(channel);
+    };
+  }, [bootstrapWorkspace, currentUserId]);
 
   const applyNavSnapshot = (snap: NavSnapshot) => {
     setPage(snap.page);
@@ -753,10 +700,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const loginAsRole = (
     role: UserRole,
-    customName?: string,
-    customEmail?: string,
-    customCollege?: string,
-    customUsn?: string
+    _customName?: string,
+    _customEmail?: string,
+    _customCollege?: string,
+    _customUsn?: string
   ) => {
     pushNavHistory(currentNavRef.current);
     setActiveRole(role);
@@ -765,280 +712,97 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       pendingAuthTarget && pendingAuthTarget.role === role ? pendingAuthTarget.tab : 'overview';
     setActiveDashboardTabState(targetTab);
     setPendingAuthTarget(null);
-
-    const cleanName = customName?.trim() || '';
-    const cleanEmail = customEmail?.trim() || '';
-    const cleanCollege = customCollege?.trim() || '';
-    const cleanUsn = customUsn?.trim() || '';
-
-    setState((prev) => {
-      const next: PersistedState = {
-        ...prev,
-        activeUserEmail: cleanEmail || prev.activeUserEmail || '',
-      };
-      if (role === 'student') {
-        const syncedStudents = upsertRegisteredStudent(
-          prev.registeredStudents,
-          prev.studentProfile
-        );
-
-        const existingStudent = syncedStudents.find(
-          (stu) =>
-            (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail.toLowerCase()) ||
-            (cleanUsn &&
-              stu.rollNo.trim().toLowerCase() === cleanUsn.toLowerCase() &&
-              (!cleanEmail || !stu.email.trim()))
-        );
-
-        const isDifferentEmail =
-          Boolean(cleanEmail) &&
-          Boolean(prev.studentProfile.email.trim()) &&
-          cleanEmail.toLowerCase() !== prev.studentProfile.email.trim().toLowerCase();
-
-        const isDifferentUsn =
-          !cleanEmail &&
-          Boolean(cleanUsn) &&
-          Boolean(prev.studentProfile.rollNo.trim()) &&
-          cleanUsn.toLowerCase() !== prev.studentProfile.rollNo.trim().toLowerCase();
-
-        if (existingStudent) {
-          const isSameActiveProfile =
-            existingStudent.studentKey === getStudentIdentityKey(prev.studentProfile);
-          next.studentProfile = {
-            ...INITIAL_STUDENT_PROFILE,
-            name: cleanName || existingStudent.name,
-            email: cleanEmail || existingStudent.email,
-            college: cleanCollege || existingStudent.college,
-            rollNo: cleanUsn || existingStudent.rollNo,
-            branch: existingStudent.branch,
-            semester: existingStudent.semester,
-            section: existingStudent.section,
-            cgpa: existingStudent.cgpa,
-            bio: existingStudent.bio,
-            skills: existingStudent.skills,
-            goals: isSameActiveProfile ? prev.studentProfile.goals : [],
-          };
-        } else if (isDifferentEmail || isDifferentUsn) {
-          next.studentProfile = {
-            ...INITIAL_STUDENT_PROFILE,
-            name: cleanName,
-            email: cleanEmail,
-            college: cleanCollege,
-            rollNo: cleanUsn,
-          };
-        } else {
-          next.studentProfile = {
-            ...prev.studentProfile,
-            name: cleanName || prev.studentProfile.name,
-            email: cleanEmail || prev.studentProfile.email,
-            college: cleanCollege || prev.studentProfile.college,
-            rollNo: cleanUsn || prev.studentProfile.rollNo,
-          };
-        }
-
-        const prevStudentKey = getStudentIdentityKey(prev.studentProfile);
-        const nextStudentKey = getStudentIdentityKey(next.studentProfile);
-        const updatedEvents = prev.events.map((ev) => {
-          const keys = Array.isArray(ev.registeredByKeys)
-            ? ev.registeredByKeys
-            : ev.registered && prevStudentKey !== 'student:anonymous'
-            ? [prevStudentKey]
-            : [];
-          return {
-            ...ev,
-            registeredByKeys: keys,
-            registered: keys.includes(nextStudentKey),
-          };
-        });
-        next.events = updatedEvents;
-        next.registeredStudents = syncStudentEventCounts(
-          upsertRegisteredStudent(syncedStudents, next.studentProfile, existingStudent?.studentKey),
-          updatedEvents
-        );
-      } else if (role === 'staff') {
-        const isDifferentStaff =
-          Boolean(cleanEmail) &&
-          Boolean(prev.staffProfile.email.trim()) &&
-          cleanEmail.toLowerCase() !== prev.staffProfile.email.trim().toLowerCase();
-        const authorizedMatch = cleanEmail
-          ? prev.authorizedStaff.find(
-              (s) =>
-                s.email.trim().toLowerCase() === cleanEmail.toLowerCase() &&
-                s.status === 'Active'
-            )
-          : undefined;
-        const resolvedCollege =
-          cleanCollege ||
-          (authorizedMatch ? prev.collegeProfile.name.trim() : '') ||
-          (isDifferentStaff ? '' : prev.staffProfile.college) ||
-          (!cleanEmail ? prev.collegeProfile.name.trim() : '');
-
-        next.staffProfile = isDifferentStaff
-          ? {
-              name: cleanName || authorizedMatch?.name || '',
-              email: cleanEmail,
-              department: authorizedMatch?.department || '',
-              college: resolvedCollege,
-            }
-          : {
-              ...prev.staffProfile,
-              name: cleanName || prev.staffProfile.name || authorizedMatch?.name || '',
-              email: cleanEmail || prev.staffProfile.email,
-              department: prev.staffProfile.department || authorizedMatch?.department || '',
-              college: resolvedCollege,
-            };
-      } else if (role === 'college') {
-        const authorizedCollegeMatch = prev.pendingColleges.find(
-          (c) =>
-            c.status === 'Approved' &&
-            ((cleanEmail &&
-              (c.officialEmail.trim().toLowerCase() === cleanEmail.toLowerCase() ||
-                c.aisheCode.trim().toLowerCase() === cleanEmail.toLowerCase())) ||
-              (cleanCollege &&
-                normalizeCollegeName(c.name) === normalizeCollegeName(cleanCollege)))
-        );
-        next.collegeProfile = {
-          ...prev.collegeProfile,
-          name: cleanCollege || cleanName || authorizedCollegeMatch?.name || prev.collegeProfile.name,
-          code: authorizedCollegeMatch?.aisheCode || prev.collegeProfile.code,
-          location: authorizedCollegeMatch?.location || prev.collegeProfile.location,
-          placementEmail:
-            cleanEmail || authorizedCollegeMatch?.officialEmail || prev.collegeProfile.placementEmail,
-        };
-      }
-
-      const nextActorKey =
-        role === 'student'
-          ? getStudentIdentityKey(next.studentProfile)
-          : role === 'staff'
-          ? `staff:${(next.staffProfile.email || next.staffProfile.name || 'staff').trim().toLowerCase()}`
-          : role === 'college'
-          ? `college:${(next.collegeProfile.placementEmail || next.collegeProfile.name || 'college').trim().toLowerCase()}`
-          : `admin:${(cleanEmail || 'admin').toLowerCase()}`;
-
-      next.communities = prev.communities.map((g) => {
-        const keys = Array.isArray(g.memberKeys) ? g.memberKeys : [];
-        return {
-          ...g,
-          joined: keys.includes(nextActorKey),
-        };
-      });
-
-      return next;
-    });
-
     setPage('dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    const labels: Record<UserRole, string> = {
-      student: 'Student Workspace',
-      college: 'College Portal',
-      staff: 'Staff Portal',
-      admin: 'Admin Console',
-    };
-    notify(`Signed in to ${labels[role]}`);
   };
 
-  const logout = () => {
+  const logout = async () => {
     navHistoryRef.current = [];
     setNavHistory([]);
+    setCurrentUserId(null);
     setActiveRole(null);
     setPage('home');
     setActiveDashboardTabState('overview');
     setPendingAuthTarget(null);
+    setState(createEmptyState());
+    try {
+      sessionStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+    } catch {
+      // Ignore
+    }
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+    void refreshPublicDirectory();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Logged out.');
   };
 
   const clearWorkspaceData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
-    setState(getInitialPersistedState());
-    notify('All saved workspace data cleared.');
+    void bootstrapWorkspace();
+    notify('Workspace synced from database.');
   };
 
+  // ---------------- STUDENT & STAFF PROFILE ----------------
   const updateStudentProfile = (updates: Partial<StudentProfile>) => {
-    setState((prev) => {
-      const prevKey = getStudentIdentityKey(prev.studentProfile);
-      const nextProfile: StudentProfile = { ...prev.studentProfile, ...updates };
-      const nextKey = getStudentIdentityKey(nextProfile);
-      const nextRegistered = upsertRegisteredStudent(
-        prev.registeredStudents,
-        nextProfile,
-        prevKey,
-        false
-      );
+    const merged: StudentProfile = { ...state.studentProfile, ...updates };
+    setState((prev) => ({
+      ...prev,
+      studentProfile: merged,
+    }));
 
-      const nextProjects =
-        prevKey !== nextKey
-          ? prev.projects.map((pr) => ({
-              ...pr,
-              ownerKey: pr.ownerKey === prevKey ? nextKey : pr.ownerKey,
-              ownerEmail:
-                pr.ownerKey === prevKey ? nextProfile.email.trim() || pr.ownerEmail : pr.ownerEmail,
-              lead: pr.ownerKey === prevKey ? nextProfile.name.trim() || pr.lead : pr.lead,
-              members: pr.members.map((m) =>
-                m.memberKey === prevKey
-                  ? {
-                      ...m,
-                      memberKey: nextKey,
-                      name: nextProfile.name.trim() || m.name,
-                      email: nextProfile.email.trim() || m.email,
-                      college: nextProfile.college.trim() || m.college,
-                    }
-                  : m
-              ),
-              joinRequests: pr.joinRequests.map((req) =>
-                req.applicantKey === prevKey
-                  ? {
-                      ...req,
-                      applicantKey: nextKey,
-                      applicantName: nextProfile.name.trim() || req.applicantName,
-                      applicantEmail: nextProfile.email.trim() || req.applicantEmail,
-                      applicantCollege: nextProfile.college.trim() || req.applicantCollege,
-                    }
-                  : req
-              ),
-            }))
-          : prev.projects;
-
-      const nextEvents =
-        prevKey !== nextKey
-          ? prev.events.map((ev) => {
-              const keys = Array.isArray(ev.registeredByKeys) ? ev.registeredByKeys : [];
-              const migratedKeys = keys.map((k) => (k === prevKey ? nextKey : k));
-              return {
-                ...ev,
-                registeredByKeys: migratedKeys,
-                registered: migratedKeys.includes(nextKey),
-              };
-            })
-          : prev.events;
-
-      return {
-        ...prev,
-        studentProfile: nextProfile,
-        registeredStudents: syncStudentEventCounts(nextRegistered, nextEvents),
-        projects: nextProjects,
-        events: nextEvents,
-        activeUserEmail: nextProfile.email.trim() || prev.activeUserEmail,
-        notifications: pushNotification(
-          prev,
-          'Profile Updated',
-          'Your academic identity, email, and skills portfolio were saved.'
-        ),
-      };
-    });
-    notify('Student profile updated.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{ studentProfile: StudentProfile }>('/api/student/profile', {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: merged.name,
+            rollNo: merged.rollNo,
+            college: merged.college,
+            branch: merged.branch,
+            semester: merged.semester,
+            section: merged.section,
+            cgpa: merged.cgpa,
+            bio: merged.bio,
+            skills: merged.skills,
+            goals: merged.goals,
+          }),
+        });
+        setState((prev) => ({
+          ...prev,
+          studentProfile: res.studentProfile,
+        }));
+        notify('Student profile updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to save student profile.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
   const updateStaffProfile = (updates: Partial<StaffProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      staffProfile: { ...prev.staffProfile, ...updates },
-    }));
-    notify('Staff profile updated.');
+    const merged = { ...state.staffProfile, ...updates };
+    setState((prev) => ({ ...prev, staffProfile: merged }));
+
+    void (async () => {
+      try {
+        const res = await apiFetch<{ staffProfile: StaffProfile }>('/api/staff/profile', {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: merged.name,
+            department: merged.department,
+          }),
+        });
+        setState((prev) => ({ ...prev, staffProfile: res.staffProfile }));
+        notify('Staff profile updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update staff profile.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
+  // ---------------- STUDY MATERIALS ----------------
   const toggleBookmarkMaterial = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -1046,86 +810,154 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         m.id === id ? { ...m, bookmarked: !m.bookmarked } : m
       ),
     }));
+
+    void (async () => {
+      try {
+        const res = await apiFetch<{ bookmarked: boolean }>(`/api/materials/${id}/bookmark`, {
+          method: 'POST',
+        });
+        setState((prev) => ({
+          ...prev,
+          studyMaterials: prev.studyMaterials.map((m) =>
+            m.id === id ? { ...m, bookmarked: res.bookmarked } : m
+          ),
+        }));
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update bookmark.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
   const downloadMaterial = (id: string) => {
     const target = state.studyMaterials.find((m) => m.id === id);
-    if (target) {
-      const link = document.createElement('a');
-      if (target.fileDataUrl) {
-        link.href = target.fileDataUrl;
-        link.download = target.fileName || `${target.title}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } else {
-        const blob = new Blob(
-          [
-            `${target.title}\nSubject: ${target.subject} (${target.semester})\nType: ${target.resourceType}\nUploaded by: ${target.author} (${target.college})\n\n${target.summary}`,
-          ],
-          { type: 'text/plain;charset=utf-8' }
-        );
-        const url = URL.createObjectURL(blob);
-        link.href = url;
-        link.download = target.fileName || `${target.title.replace(/[^a-z0-9]+/gi, '_')}.txt`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    }
 
-    setState((prev) => ({
-      ...prev,
-      studyMaterials: prev.studyMaterials.map((m) =>
-        m.id === id ? { ...m, downloads: m.downloads + 1 } : m
-      ),
-    }));
-    notify('Study resource download started.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{
+          signedUrl: string | null;
+          fileName?: string;
+          downloads: number;
+        }>(`/api/materials/${id}/download-url`, {
+          method: 'POST',
+        });
+
+        if (res.signedUrl) {
+          const link = document.createElement('a');
+          link.href = res.signedUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.download = res.fileName || target?.fileName || `${target?.title || 'material'}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        } else if (target) {
+          const blob = new Blob(
+            [
+              `${target.title}\nSubject: ${target.subject} (${target.semester})\nType: ${target.resourceType}\nUploaded by: ${target.author} (${target.college})\n\n${target.summary}`,
+            ],
+            { type: 'text/plain;charset=utf-8' }
+          );
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download =
+            target.fileName || `${target.title.replace(/[^a-z0-9]+/gi, '_')}.txt`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        setState((prev) => ({
+          ...prev,
+          studyMaterials: prev.studyMaterials.map((m) =>
+            m.id === id ? { ...m, downloads: res.downloads } : m
+          ),
+        }));
+        notify('Study resource download started.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Unable to download study material.');
+      }
+    })();
   };
 
   const addStudyMaterial = (material: Omit<StudyMaterial, 'id' | 'downloads' | 'uploadedAt'>) => {
-    const item: StudyMaterial = {
-      ...material,
-      id: `sm-${Date.now()}`,
-      downloads: 0,
-      uploadedAt: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    };
-    setState((prev) => ({
-      ...prev,
-      studyMaterials: [item, ...prev.studyMaterials],
-      activityLogs: appendActivity(prev, `Study material uploaded: "${material.title}"`),
-      notifications: pushNotification(
-        prev,
-        'Study Material Uploaded',
-        `"${material.title}" (${material.resourceType}) added to Study Materials.`
-      ),
-    }));
-    notify(`Uploaded "${material.title}"`);
+    void (async () => {
+      try {
+        let filePath = material.filePath;
+        if (material.fileObj) {
+          const uploaded = await uploadSignedFile(
+            '/api/materials/upload-url',
+            'study-materials',
+            material.fileObj
+          );
+          filePath = uploaded.path;
+        } else if (material.fileDataUrl && material.fileName) {
+          const converted = await dataUrlToFile(material.fileDataUrl, material.fileName);
+          const uploaded = await uploadSignedFile(
+            '/api/materials/upload-url',
+            'study-materials',
+            converted
+          );
+          filePath = uploaded.path;
+        }
+
+        const res = await apiFetch<{ material: StudyMaterial }>('/api/materials', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: material.title,
+            subject: material.subject,
+            semester: material.semester,
+            college: material.college,
+            author: material.author,
+            authorRole: material.authorRole,
+            resourceType: material.resourceType,
+            summary: material.summary,
+            filePath,
+            fileName: material.fileName,
+            fileSize: material.fileSize,
+            fileMimeType: material.fileMimeType,
+          }),
+        });
+
+        setState((prev) => ({
+          ...prev,
+          studyMaterials: [res.material, ...prev.studyMaterials],
+        }));
+        notify(`Uploaded "${material.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to upload study material.');
+      }
+    })();
   };
 
   const deleteStudyMaterial = (id: string, requesterKey: string): boolean => {
     const target = state.studyMaterials.find((m) => m.id === id);
     if (!target) return false;
-    if (!target.ownerKey || target.ownerKey !== requesterKey) {
+    const isOwner =
+      (target.ownerKey && (target.ownerKey === requesterKey || target.ownerKey === currentUserId)) ||
+      activeRole === 'admin' ||
+      activeRole === 'college';
+    if (!isOwner) {
       notify('You can only delete study materials uploaded by you.');
       return false;
     }
+
     setState((prev) => ({
       ...prev,
       studyMaterials: prev.studyMaterials.filter((m) => m.id !== id),
-      activityLogs: appendActivity(prev, `Deleted study material: "${target.title}"`),
-      notifications: pushNotification(
-        prev,
-        'Study Material Removed',
-        `Removed your uploaded resource "${target.title}".`
-      ),
     }));
-    notify(`Deleted "${target.title}"`);
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/materials/${id}`, { method: 'DELETE' });
+        notify(`Deleted "${target.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to delete study material.');
+        void bootstrapWorkspace();
+      }
+    })();
     return true;
   };
 
@@ -1133,16 +965,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => ({
       ...prev,
       studyMaterials: prev.studyMaterials.map((m) => (m.id === id ? { ...m, approved: true } : m)),
-      activityLogs: appendActivity(prev, 'Approved a study resource for college catalog'),
-      notifications: pushNotification(
-        prev,
-        'Study Resource Approved',
-        'A submitted study resource was approved for the campus catalog.'
-      ),
     }));
-    notify('Study resource approved.');
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/materials/${id}/approve`, { method: 'POST' });
+        notify('Study resource approved.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to approve material.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
+  // ---------------- COMMUNITY ----------------
   const createCommunityPost = (post: {
     author: string;
     authorEmail: string;
@@ -1154,37 +990,44 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     tags: string[];
     imageUrl?: string;
   }) => {
-    const newPost: CommunityPost = {
-      id: `cp-${Date.now()}`,
-      author: post.author,
-      authorEmail: post.authorEmail,
-      college: post.college,
-      category: post.category,
-      communityId: post.communityId,
-      communityName: post.communityName,
-      content: post.content,
-      tags: post.tags,
-      imageUrl: post.imageUrl,
-      createdAt: 'Just now',
-      likes: 0,
-      shares: 0,
-      likedByMe: false,
-      comments: [],
-    };
-    setState((prev) => ({
-      ...prev,
-      communityPosts: [newPost, ...prev.communityPosts],
-      activityLogs: appendActivity(
-        prev,
-        `New community post in ${post.communityName || post.category}`
-      ),
-      notifications: pushNotification(
-        prev,
-        'Community Post Shared',
-        `Your problem post was shared in ${post.communityName || 'General Discussion'}.`
-      ),
-    }));
-    notify(`Shared post in ${post.communityName || 'General Discussion'}.`);
+    void (async () => {
+      try {
+        let imagePath: string | undefined;
+        let finalImageUrl = post.imageUrl;
+
+        if (post.imageUrl && post.imageUrl.startsWith('data:image/')) {
+          const imgFile = await dataUrlToFile(post.imageUrl, `post_${Date.now()}.png`);
+          const uploaded = await uploadSignedFile(
+            '/api/community/posts/upload-url',
+            'community-uploads',
+            imgFile
+          );
+          imagePath = uploaded.path;
+          finalImageUrl = uploaded.publicUrl;
+        }
+
+        const res = await apiFetch<{ post: CommunityPost }>('/api/community/posts', {
+          method: 'POST',
+          body: JSON.stringify({
+            category: post.category,
+            communityId: post.communityId || null,
+            communityName: post.communityName || null,
+            content: post.content,
+            tags: post.tags,
+            imagePath: imagePath || null,
+            imageUrl: finalImageUrl || null,
+          }),
+        });
+
+        setState((prev) => ({
+          ...prev,
+          communityPosts: [res.post, ...prev.communityPosts],
+        }));
+        notify(`Shared post in ${post.communityName || 'General Discussion'}.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to publish post.');
+      }
+    })();
   };
 
   const toggleLikePost = (id: string) => {
@@ -1200,6 +1043,23 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : p
       ),
     }));
+
+    void (async () => {
+      try {
+        const res = await apiFetch<{ liked: boolean; likes: number }>(`/api/community/posts/${id}/like`, {
+          method: 'POST',
+        });
+        setState((prev) => ({
+          ...prev,
+          communityPosts: prev.communityPosts.map((p) =>
+            p.id === id ? { ...p, likedByMe: res.liked, likes: res.likes } : p
+          ),
+        }));
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update like.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
   const shareCommunityPost = (id: string) => {
@@ -1215,73 +1075,82 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         p.id === id ? { ...p, shares: (p.shares ?? 0) + 1 } : p
       ),
     }));
-    notify('Post shared and copied to clipboard.');
+
+    void (async () => {
+      try {
+        const res = await apiFetch<{ shares: number }>(`/api/community/posts/${id}/share`, {
+          method: 'POST',
+        });
+        setState((prev) => ({
+          ...prev,
+          communityPosts: prev.communityPosts.map((p) =>
+            p.id === id ? { ...p, shares: res.shares } : p
+          ),
+        }));
+        notify('Post shared and copied to clipboard.');
+      } catch {
+        notify('Post copied to clipboard.');
+      }
+    })();
   };
 
   const addCommentToPost = (
     postId: string,
-    author: string,
-    college: string,
+    _author: string,
+    _college: string,
     text: string,
-    authorEmail?: string
+    _authorEmail?: string
   ) => {
-    setState((prev) => ({
-      ...prev,
-      communityPosts: prev.communityPosts.map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              comments: [
-                ...p.comments,
-                {
-                  id: `c-${Date.now()}`,
-                  author,
-                  authorEmail,
-                  college,
-                  text,
-                  createdAt: 'Just now',
-                },
-              ],
-            }
-          : p
-      ),
-      notifications: pushNotification(
-        prev,
-        'New Reply Added',
-        `${author} replied to a problem in Community.`
-      ),
-    }));
+    void (async () => {
+      try {
+        const res = await apiFetch<{
+          comment: {
+            id: string;
+            author: string;
+            authorEmail?: string;
+            college: string;
+            text: string;
+            createdAt: string;
+          };
+        }>(`/api/community/posts/${postId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ text }),
+        });
+
+        setState((prev) => ({
+          ...prev,
+          communityPosts: prev.communityPosts.map((p) =>
+            p.id === postId ? { ...p, comments: [...p.comments, res.comment] } : p
+          ),
+        }));
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to post reply.');
+      }
+    })();
   };
 
   const createCommunityGroup = (
     group: Omit<CommunityGroup, 'id' | 'membersCount' | 'joined'> & { joined?: boolean }
   ) => {
-    const isJoined = group.joined ?? true;
-    const initialMemberKeys =
-      isJoined && group.ownerKey
-        ? [group.ownerKey]
-        : group.ownerKey
-        ? [group.ownerKey]
-        : [];
-    const newGroup: CommunityGroup = {
-      ...group,
-      id: `cg-${Date.now()}`,
-      membersCount: Math.max(1, initialMemberKeys.length),
-      joined: isJoined,
-      memberKeys: initialMemberKeys,
-      joinRequests: [],
-    };
-    setState((prev) => ({
-      ...prev,
-      communities: [newGroup, ...prev.communities],
-      activityLogs: appendActivity(prev, `Added community "${group.name}"`),
-      notifications: pushNotification(
-        prev,
-        'Community Added',
-        `"${group.name}" is now available in Communities.`
-      ),
-    }));
-    notify(`Community "${group.name}" added.`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ group: CommunityGroup }>('/api/community/groups', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: group.name,
+            category: group.category,
+            description: group.description,
+          }),
+        });
+        setState((prev) => ({
+          ...prev,
+          communities: [res.group, ...prev.communities],
+        }));
+        notify(`Community "${group.name}" created.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to create community.');
+      }
+    })();
   };
 
   const deleteCommunityGroup = (
@@ -1291,28 +1160,60 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   ): boolean => {
     const target = state.communities.find((g) => g.id === id);
     if (!target) return false;
-    const isOwnerByKey = Boolean(target.ownerKey) && target.ownerKey === requesterKey;
+    const isOwnerByKey =
+      Boolean(target.ownerKey) &&
+      (target.ownerKey === requesterKey || (currentUserId && target.ownerKey === currentUserId));
     const isOwnerByEmail =
       Boolean(requesterEmail) &&
       Boolean(target.ownerEmail) &&
       target.ownerEmail?.toLowerCase() === requesterEmail?.toLowerCase();
-    if (!isOwnerByKey && !isOwnerByEmail) {
+
+    if (!isOwnerByKey && !isOwnerByEmail && activeRole !== 'admin') {
       notify('You can only delete communities that you created.');
       return false;
     }
+
     setState((prev) => ({
       ...prev,
       communities: prev.communities.filter((g) => g.id !== id),
       communityPosts: prev.communityPosts.filter((p) => p.communityId !== id),
-      activityLogs: appendActivity(prev, `Deleted community "${target.name}"`),
-      notifications: pushNotification(
-        prev,
-        'Community Deleted',
-        `Deleted your community "${target.name}".`
-      ),
     }));
-    notify(`Deleted community "${target.name}".`);
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/community/groups/${id}`, { method: 'DELETE' });
+        notify(`Deleted community "${target.name}".`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to delete community.');
+        void bootstrapWorkspace();
+      }
+    })();
     return true;
+  };
+
+  const toggleJoinCommunity = (id: string, _userKey?: string) => {
+    void (async () => {
+      try {
+        const res = await apiFetch<{
+          action: 'left' | 'requested' | 'already_pending';
+          joined: boolean;
+          request?: CommunityGroup['joinRequests'] extends Array<infer T> ? T : never;
+        }>(`/api/community/groups/${id}/toggle-membership`, {
+          method: 'POST',
+        });
+
+        if (res.action === 'left') {
+          notify('You left the community.');
+        } else if (res.action === 'already_pending') {
+          notify('Your join request is already pending approval.');
+        } else {
+          notify('Join request sent to community creator.');
+        }
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Unable to update community membership.');
+      }
+    })();
   };
 
   const submitCommunityJoinRequest = (
@@ -1324,57 +1225,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       applicantCollege: string;
     }
   ): boolean => {
-    const target = state.communities.find((g) => g.id === communityId);
-    if (!target) return false;
-    const memberKeys = Array.isArray(target.memberKeys) ? target.memberKeys : [];
-    const requests = Array.isArray(target.joinRequests) ? target.joinRequests : [];
-    const isAlreadyMember = memberKeys.includes(applicant.applicantKey) || target.joined;
-    if (isAlreadyMember) {
-      notify(`You are already a member of "${target.name}".`);
-      return false;
-    }
-    if (
-      requests.some(
-        (r) =>
-          r.status === 'Pending' &&
-          (r.applicantKey === applicant.applicantKey ||
-            (Boolean(applicant.applicantEmail) &&
-              r.applicantEmail.toLowerCase() === applicant.applicantEmail.toLowerCase()))
-      )
-    ) {
-      notify(`Your join request for "${target.name}" is already pending creator approval.`);
-      return false;
-    }
-
-    const newReq: CommunityJoinRequest = {
-      id: `cjr-${Date.now()}`,
-      applicantKey: applicant.applicantKey,
-      applicantName: applicant.applicantName,
-      applicantEmail: applicant.applicantEmail,
-      applicantCollege: applicant.applicantCollege,
-      status: 'Pending',
-      createdAt: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    };
-
-    setState((prev) => ({
-      ...prev,
-      communities: prev.communities.map((g) =>
-        g.id === communityId
-          ? { ...g, joinRequests: [newReq, ...(g.joinRequests ?? [])] }
-          : g
-      ),
-      activityLogs: appendActivity(prev, `Requested to join community "${target.name}"`),
-      notifications: pushNotification(
-        prev,
-        'Community Join Request',
-        `${applicant.applicantName} (${applicant.applicantEmail || 'No email'}) asked to join "${target.name}".`
-      ),
-    }));
-    notify(`Join request sent to the creator of "${target.name}".`);
+    void (async () => {
+      try {
+        await apiFetch(`/api/community/groups/${communityId}/join-requests`, {
+          method: 'POST',
+          body: JSON.stringify({
+            applicantName: applicant.applicantName,
+            applicantEmail: applicant.applicantEmail || undefined,
+            applicantCollege: applicant.applicantCollege,
+          }),
+        });
+        notify('Join request sent to the community creator.');
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to submit join request.');
+      }
+    })();
     return true;
   };
 
@@ -1382,155 +1248,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     communityId: string,
     requestId: string,
     decision: 'Accepted' | 'Rejected',
-    requesterKey: string,
-    requesterEmail?: string
+    _requesterKey: string,
+    _requesterEmail?: string
   ): boolean => {
-    const target = state.communities.find((g) => g.id === communityId);
-    if (!target) return false;
-    const isOwnerByKey = Boolean(target.ownerKey) && target.ownerKey === requesterKey;
-    const isOwnerByEmail =
-      Boolean(requesterEmail) &&
-      Boolean(target.ownerEmail) &&
-      target.ownerEmail?.toLowerCase() === requesterEmail?.toLowerCase();
-    if (!isOwnerByKey && !isOwnerByEmail) {
-      notify('Only the community creator can accept or reject join requests.');
-      return false;
-    }
-    const req = (target.joinRequests ?? []).find((r) => r.id === requestId);
-    if (!req) return false;
-
-    const currentActiveKey =
-      activeRole === 'student'
-        ? getStudentIdentityKey(state.studentProfile)
-        : requesterKey;
-
-    setState((prev) => ({
-      ...prev,
-      communities: prev.communities.map((g) => {
-        if (g.id !== communityId) return g;
-        const nextRequests = (g.joinRequests ?? []).map((item) =>
-          item.id === requestId ? { ...item, status: decision } : item
-        );
-        const existingMembers = Array.isArray(g.memberKeys) ? g.memberKeys : [];
-        let nextMembers = existingMembers;
-        let nextCount = g.membersCount;
-        if (decision === 'Accepted' && !existingMembers.includes(req.applicantKey)) {
-          nextMembers = [...existingMembers, req.applicantKey];
-          nextCount = Math.max(g.membersCount + 1, nextMembers.length);
-        }
-        return {
-          ...g,
-          joinRequests: nextRequests,
-          memberKeys: nextMembers,
-          membersCount: nextCount,
-          joined: nextMembers.includes(currentActiveKey) || g.joined,
-        };
-      }),
-      activityLogs: appendActivity(
-        prev,
-        `${decision} ${req.applicantName} to join community "${target.name}"`
-      ),
-      notifications: pushNotification(
-        prev,
-        `Community Request ${decision}`,
-        `${req.applicantName} (${req.applicantEmail || 'No email'}) was ${decision.toLowerCase()} for "${target.name}".`
-      ),
-    }));
-
-    notify(
-      decision === 'Accepted'
-        ? `Accepted ${req.applicantName} into "${target.name}".`
-        : `Declined ${req.applicantName}'s request for "${target.name}".`
-    );
+    void (async () => {
+      try {
+        await apiFetch(`/api/community/groups/${communityId}/requests/${requestId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ decision }),
+        });
+        notify(`Community join request ${decision.toLowerCase()}.`);
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to review join request.');
+      }
+    })();
     return true;
   };
 
-  const toggleJoinCommunity = (id: string, userKey?: string) => {
-    const target = state.communities.find((g) => g.id === id);
-    if (!target) return;
-    const actorKey = userKey || getStudentIdentityKey(state.studentProfile);
-    const memberKeys = Array.isArray(target.memberKeys) ? target.memberKeys : [];
-    const isCurrentlyMember = target.joined || memberKeys.includes(actorKey);
-
-    if (isCurrentlyMember) {
-      setState((prev) => ({
-        ...prev,
-        communities: prev.communities.map((g) => {
-          if (g.id !== id) return g;
-          const nextKeys = (g.memberKeys ?? []).filter((k) => k !== actorKey);
-          return {
-            ...g,
-            joined: false,
-            memberKeys: nextKeys,
-            membersCount: Math.max(0, g.membersCount - 1),
-          };
-        }),
-      }));
-      notify(`Left "${target.name}".`);
-      return;
-    }
-
-    const activeEmail =
-      activeRole === 'student'
-        ? state.studentProfile.email.trim()
-        : activeRole === 'staff'
-        ? state.staffProfile.email.trim()
-        : activeRole === 'college'
-        ? state.collegeProfile.placementEmail.trim()
-        : state.activeUserEmail?.trim() || '';
-    const activeName =
-      activeRole === 'staff'
-        ? state.staffProfile.name.trim() || 'Faculty Member'
-        : activeRole === 'college'
-        ? state.collegeProfile.name.trim() || 'College Admin'
-        : state.studentProfile.name.trim() || 'Student Member';
-    const activeCollege =
-      activeRole === 'staff'
-        ? state.staffProfile.college.trim() || 'Campus Faculty'
-        : activeRole === 'college'
-        ? state.collegeProfile.name.trim() || 'Verified Institution'
-        : state.studentProfile.college.trim() || 'Campus Network';
-
-    const isCreator =
-      target.ownerKey === actorKey ||
-      (Boolean(activeEmail) &&
-        Boolean(target.ownerEmail) &&
-        target.ownerEmail?.toLowerCase() === activeEmail.toLowerCase());
-
-    if (isCreator) {
-      setState((prev) => ({
-        ...prev,
-        communities: prev.communities.map((g) =>
-          g.id === id
-            ? {
-                ...g,
-                joined: true,
-                memberKeys: Array.from(new Set([...(g.memberKeys ?? []), actorKey])),
-                membersCount: Math.max(1, g.membersCount + 1),
-              }
-            : g
-        ),
-      }));
-      notify(`Joined "${target.name}".`);
-      return;
-    }
-
-    submitCommunityJoinRequest(id, {
-      applicantKey: actorKey,
-      applicantName: activeName,
-      applicantEmail: activeEmail,
-      applicantCollege: activeCollege,
-    });
-  };
-
-  const toggleJoinProject = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      projects: prev.projects.map((pr) =>
-        pr.id === id ? { ...pr, joined: !pr.joined } : pr
-      ),
-    }));
-    notify('Project collaboration status updated.');
+  // ---------------- PROJECTS ----------------
+  const toggleJoinProject = (_id: string) => {
+    notify('Submit a join request so the project lead can review and accept your application.');
   };
 
   const addProjectListing = (project: {
@@ -1546,43 +1284,29 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     maxMembers: number;
     description: string;
   }) => {
-    const today = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const safeMax = Math.max(1, project.maxMembers || 4);
-    const newProj: ProjectListing = {
-      ...project,
-      id: `pr-${Date.now()}`,
-      maxMembers: safeMax,
-      teamSize: `1 / ${safeMax} members`,
-      status: 'Active',
-      members: [
-        {
-          memberKey: project.ownerKey,
-          name: project.lead,
-          email: project.ownerEmail,
-          college: project.college,
-          role: 'Project Lead',
-          joinedAt: today,
-        },
-      ],
-      joinRequests: [],
-      createdAt: today,
-      joined: true,
-    };
-    setState((prev) => ({
-      ...prev,
-      projects: [newProj, ...prev.projects],
-      activityLogs: appendActivity(prev, `Created project "${project.title}"`),
-      notifications: pushNotification(
-        prev,
-        'Project Created',
-        `Your project "${project.title}" is now open for team requests.`
-      ),
-    }));
-    notify(`Created project "${project.title}"`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ project: ProjectListing }>('/api/projects', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: project.title,
+            domain: project.domain,
+            lookingFor: project.lookingFor,
+            techStack: project.techStack,
+            timeline: project.timeline,
+            maxMembers: project.maxMembers,
+            description: project.description,
+          }),
+        });
+        setState((prev) => ({
+          ...prev,
+          projects: [res.project, ...prev.projects],
+        }));
+        notify(`Created project "${project.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to create project.');
+      }
+    })();
   };
 
   const updateProjectListing = (
@@ -1600,79 +1324,73 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   ): boolean => {
     const target = state.projects.find((p) => p.id === id);
     if (!target) return false;
-    if (target.ownerKey !== requesterKey) {
+    if (target.ownerKey !== requesterKey && target.ownerKey !== currentUserId && activeRole !== 'admin') {
       notify('Only the project creator can update this project.');
       return false;
     }
-    const minAllowed = Math.max(1, target.members.length);
-    if (updates.maxMembers < minAllowed) {
-      notify(`Team size cannot be less than current members (${minAllowed}).`);
-      return false;
-    }
-    setState((prev) => ({
-      ...prev,
-      projects: prev.projects.map((pr) =>
-        pr.id === id
-          ? {
-              ...pr,
-              ...updates,
-              teamSize: `${pr.members.length} / ${updates.maxMembers} members`,
-            }
-          : pr
-      ),
-      activityLogs: appendActivity(prev, `Updated project "${updates.title}"`),
-      notifications: pushNotification(
-        prev,
-        'Project Updated',
-        `Updated details for "${updates.title}".`
-      ),
-    }));
-    notify(`Updated "${updates.title}"`);
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/projects/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        });
+        notify(`Updated "${updates.title}"`);
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update project.');
+      }
+    })();
     return true;
   };
 
   const deleteProjectListing = (id: string, requesterKey: string): boolean => {
     const target = state.projects.find((p) => p.id === id);
     if (!target) return false;
-    if (target.ownerKey !== requesterKey) {
+    if (target.ownerKey !== requesterKey && target.ownerKey !== currentUserId && activeRole !== 'admin') {
       notify('Only the project creator can delete this project.');
       return false;
     }
+
     setState((prev) => ({
       ...prev,
       projects: prev.projects.filter((pr) => pr.id !== id),
-      activityLogs: appendActivity(prev, `Deleted project "${target.title}"`),
-      notifications: pushNotification(
-        prev,
-        'Project Deleted',
-        `Permanently deleted "${target.title}".`
-      ),
     }));
-    notify(`Deleted project "${target.title}"`);
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
+        notify(`Deleted project "${target.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to delete project.');
+        void bootstrapWorkspace();
+      }
+    })();
     return true;
   };
 
   const markProjectCompleted = (id: string, requesterKey: string): boolean => {
     const target = state.projects.find((p) => p.id === id);
     if (!target) return false;
-    if (target.ownerKey !== requesterKey) {
+    if (target.ownerKey !== requesterKey && target.ownerKey !== currentUserId && activeRole !== 'admin') {
       notify('Only the project creator can mark this project as completed.');
       return false;
     }
-    if (target.status === 'Completed') return true;
+
     setState((prev) => ({
       ...prev,
-      projects: prev.projects.map((pr) =>
-        pr.id === id ? { ...pr, status: 'Completed' } : pr
-      ),
-      activityLogs: appendActivity(prev, `Marked project "${target.title}" as Completed`),
-      notifications: pushNotification(
-        prev,
-        'Project Completed',
-        `"${target.title}" was marked as Completed.`
-      ),
+      projects: prev.projects.map((pr) => (pr.id === id ? { ...pr, status: 'Completed' } : pr)),
     }));
-    notify(`Marked "${target.title}" as Completed.`);
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/projects/${id}/complete`, { method: 'PATCH' });
+        notify(`Marked "${target.title}" as Completed.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to mark project completed.');
+        void bootstrapWorkspace();
+      }
+    })();
     return true;
   };
 
@@ -1688,66 +1406,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       reason: string;
     }
   ): boolean => {
-    const target = state.projects.find((p) => p.id === projectId);
-    if (!target) return false;
-    if (target.ownerKey === request.applicantKey) {
-      notify('You are the owner of this project.');
-      return false;
-    }
-    if (target.status === 'Completed') {
-      notify('This project is already marked as Completed.');
-      return false;
-    }
-    if (target.members.some((m) => m.memberKey === request.applicantKey)) {
-      notify('You are already a member of this project.');
-      return false;
-    }
-    if (
-      target.joinRequests.some(
-        (r) => r.applicantKey === request.applicantKey && r.status === 'Pending'
-      )
-    ) {
-      notify('You already have a pending join request for this project.');
-      return false;
-    }
-    if (target.members.length >= target.maxMembers) {
-      notify('This project team is currently full.');
-      return false;
-    }
-
-    const newReq: ProjectJoinRequest = {
-      id: `pjr-${Date.now()}`,
-      applicantKey: request.applicantKey,
-      applicantName: request.applicantName,
-      applicantEmail: request.applicantEmail,
-      applicantCollege: request.applicantCollege,
-      message: request.message,
-      relevantSkills: request.relevantSkills,
-      reason: request.reason,
-      status: 'Pending',
-      createdAt: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    };
-
-    setState((prev) => ({
-      ...prev,
-      projects: prev.projects.map((pr) =>
-        pr.id === projectId ? { ...pr, joinRequests: [newReq, ...pr.joinRequests] } : pr
-      ),
-      activityLogs: appendActivity(
-        prev,
-        `Requested to join project "${target.title}"`
-      ),
-      notifications: pushNotification(
-        prev,
-        'Join Request Sent',
-        `${request.applicantName} (${request.applicantEmail || 'No email'}) requested to join "${target.title}".`
-      ),
-    }));
-    notify(`Join request submitted for "${target.title}".`);
+    void (async () => {
+      try {
+        await apiFetch(`/api/projects/${projectId}/requests`, {
+          method: 'POST',
+          body: JSON.stringify({
+            message: request.message,
+            relevantSkills: request.relevantSkills,
+            reason: request.reason,
+          }),
+        });
+        notify('Join request submitted.');
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to submit project request.');
+      }
+    })();
     return true;
   };
 
@@ -1755,392 +1429,327 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     projectId: string,
     requestId: string,
     decision: 'Accepted' | 'Rejected',
-    requesterKey: string
+    _requesterKey: string
   ): boolean => {
-    const target = state.projects.find((p) => p.id === projectId);
-    if (!target) return false;
-    if (target.ownerKey !== requesterKey) {
-      notify('Only the project creator can accept or reject join requests.');
-      return false;
-    }
-    const req = target.joinRequests.find((r) => r.id === requestId);
-    if (!req) return false;
-
-    if (decision === 'Accepted' && target.members.length >= target.maxMembers) {
-      notify(
-        `Team is full (${target.members.length}/${target.maxMembers}). Increase No. of Team Members in Update Project first.`
-      );
-      return false;
-    }
-
-    setState((prev) => ({
-      ...prev,
-      projects: prev.projects.map((pr) => {
-        if (pr.id !== projectId) return pr;
-        const updatedRequests = pr.joinRequests.map((item) =>
-          item.id === requestId ? { ...item, status: decision } : item
-        );
-        let updatedMembers = pr.members;
-        if (
-          decision === 'Accepted' &&
-          !pr.members.some((m) => m.memberKey === req.applicantKey)
-        ) {
-          updatedMembers = [
-            ...pr.members,
-            {
-              memberKey: req.applicantKey,
-              name: req.applicantName,
-              email: req.applicantEmail,
-              college: req.applicantCollege,
-              role: 'Team Member',
-              joinedAt: new Date().toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-              }),
-            },
-          ];
-        }
-        return {
-          ...pr,
-          joinRequests: updatedRequests,
-          members: updatedMembers,
-          teamSize: `${updatedMembers.length} / ${pr.maxMembers} members`,
-        };
-      }),
-      activityLogs: appendActivity(
-        prev,
-        `${decision} join request from ${req.applicantName} for "${target.title}"`
-      ),
-      notifications: pushNotification(
-        prev,
-        `Join Request ${decision}`,
-        `${req.applicantName} (${req.applicantEmail || 'No email'}) was ${decision.toLowerCase()} for "${target.title}".`
-      ),
-    }));
-    notify(
-      decision === 'Accepted'
-        ? `${req.applicantName} is now a team member!`
-        : `Declined join request from ${req.applicantName}.`
-    );
+    void (async () => {
+      try {
+        await apiFetch(`/api/projects/${projectId}/requests/${requestId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ decision }),
+        });
+        notify(`Project join request ${decision.toLowerCase()}.`);
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to review project request.');
+      }
+    })();
     return true;
   };
 
+  // ---------------- EVENTS & PLACEMENTS ----------------
   const toggleRegisterEvent = (id: string) => {
-    const ev = state.events.find((item) => item.id === id);
-    const activeKey = getStudentIdentityKey(state.studentProfile);
-    const existingKeys = ev
-      ? Array.isArray(ev.registeredByKeys)
-        ? ev.registeredByKeys
-        : ev.registered
-        ? [activeKey]
-        : []
-      : [];
-    const wasRegistered = ev
-      ? existingKeys.includes(activeKey) || Boolean(ev.registered)
-      : false;
-    const nextRegistered = !wasRegistered;
-
-    setState((prev) => {
-      const studentKey = getStudentIdentityKey(prev.studentProfile);
-      const nextEvents = prev.events.map((item) => {
-        if (item.id !== id) return item;
-        const prevKeys = Array.isArray(item.registeredByKeys)
-          ? item.registeredByKeys
-          : item.registered
-          ? [studentKey]
-          : [];
-        const isAlreadyJoined = prevKeys.includes(studentKey) || Boolean(item.registered);
-        const nextKeys = isAlreadyJoined
-          ? prevKeys.filter((k) => k !== studentKey)
-          : Array.from(new Set([...prevKeys, studentKey]));
-        return {
-          ...item,
-          registered: !isAlreadyJoined,
-          registeredByKeys: nextKeys,
-          registrations: isAlreadyJoined
-            ? Math.max(0, item.registrations - 1)
-            : item.registrations + 1,
-        };
-      });
-      const syncedStudents = syncStudentEventCounts(
-        upsertRegisteredStudent(prev.registeredStudents, prev.studentProfile),
-        nextEvents
-      );
-      return {
-        ...prev,
-        events: nextEvents,
-        registeredStudents: syncedStudents,
-        notifications: ev
-          ? pushNotification(
-              prev,
-              nextRegistered ? 'Event Registered' : 'Event Registration Cancelled',
-              `${nextRegistered ? 'Registered for' : 'Cancelled registration for'} "${ev.title}".`
-            )
-          : prev.notifications,
-      };
-    });
-    notify('Event registration updated.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{ registered: boolean; registrations: number }>(
+          `/api/events/${id}/register`,
+          { method: 'POST' }
+        );
+        setState((prev) => ({
+          ...prev,
+          events: prev.events.map((ev) =>
+            ev.id === id
+              ? {
+                  ...ev,
+                  registered: res.registered,
+                  registrations: res.registrations,
+                  registeredByKeys: res.registered
+                    ? Array.from(new Set([...(ev.registeredByKeys ?? []), currentUserId || '']))
+                    : (ev.registeredByKeys ?? []).filter((k) => k !== currentUserId),
+                }
+              : ev
+          ),
+        }));
+        notify(res.registered ? 'Registered for event.' : 'Event registration cancelled.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update event registration.');
+      }
+    })();
   };
 
   const addPlacementOpportunity = (opp: Omit<PlacementOpportunity, 'id' | 'applied'>) => {
-    const newOpp: PlacementOpportunity = {
-      ...opp,
-      id: `pl-${Date.now()}`,
-      applied: false,
-    };
-    setState((prev) => ({
-      ...prev,
-      placements: [newOpp, ...prev.placements],
-      activityLogs: appendActivity(prev, `Posted opportunity: ${opp.company} — ${opp.role}`),
-      notifications: pushNotification(
-        prev,
-        'New Placement Drive',
-        `${opp.company} posted an opening for ${opp.role}.`
-      ),
-    }));
-    notify(`Published placement opportunity at ${opp.company}.`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ placement: PlacementOpportunity }>('/api/placements', {
+          method: 'POST',
+          body: JSON.stringify(opp),
+        });
+        setState((prev) => ({
+          ...prev,
+          placements: [res.placement, ...prev.placements],
+        }));
+        notify(`Published placement opportunity at ${opp.company}.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to publish placement opportunity.');
+      }
+    })();
   };
 
   const applyPlacement = (id: string) => {
-    const opp = state.placements.find((pl) => pl.id === id);
-    setState((prev) => ({
-      ...prev,
-      placements: prev.placements.map((pl) =>
-        pl.id === id ? { ...pl, applied: true } : pl
-      ),
-      notifications: opp
-        ? pushNotification(
-            prev,
-            'Application Submitted',
-            `Applied for ${opp.role} at ${opp.company}.`
-          )
-        : prev.notifications,
-    }));
-    notify('Application submitted with your Univexa profile.');
+    void (async () => {
+      try {
+        await apiFetch(`/api/placements/${id}/apply`, { method: 'POST' });
+        setState((prev) => ({
+          ...prev,
+          placements: prev.placements.map((pl) => (pl.id === id ? { ...pl, applied: true } : pl)),
+        }));
+        notify('Application submitted with your Univexa profile.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to submit placement application.');
+      }
+    })();
   };
 
+  // ---------------- COLLEGE & STAFF MANAGEMENT ----------------
   const updateCollegeProfile = (updates: Partial<CollegeProfile>) => {
-    setState((prev) => {
-      const prevCollegeNorm = normalizeCollegeName(prev.collegeProfile.name);
-      const nextCollegeName = (updates.name ?? prev.collegeProfile.name).trim();
-      const shouldSyncAnnouncements =
-        updates.name !== undefined && nextCollegeName.length > 0;
-      const syncedAnnouncements = shouldSyncAnnouncements
-        ? prev.announcements.map((an) => {
-            const annCollege = (
-              an.college ||
-              an.author?.replace(/\s+Office$/i, '') ||
-              ''
-            ).trim();
-            const annNorm = normalizeCollegeName(annCollege);
-            const isLegacyOrSameCollege =
-              !annNorm || annNorm === 'college portal' || (prevCollegeNorm && annNorm === prevCollegeNorm);
-            if (!isLegacyOrSameCollege) return an;
-            return {
-              ...an,
-              college: nextCollegeName,
-              author: `${nextCollegeName} Office`,
-            };
-          })
-        : prev.announcements;
+    const merged = { ...state.collegeProfile, ...updates };
+    setState((prev) => ({ ...prev, collegeProfile: merged }));
 
-      return {
-        ...prev,
-        collegeProfile: { ...prev.collegeProfile, ...updates },
-        announcements: syncedAnnouncements,
-      };
-    });
-    notify('College information saved.');
+    void (async () => {
+      try {
+        await apiFetch('/api/college/profile', {
+          method: 'PUT',
+          body: JSON.stringify(merged),
+        });
+        notify('College information saved.');
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to save college profile.');
+      }
+    })();
   };
 
   const addAuthorizedStaff = (staff: Omit<AuthorizedStaff, 'id' | 'status'>) => {
-    const newStaff: AuthorizedStaff = {
-      ...staff,
-      id: `st-${Date.now()}`,
-      status: 'Active',
-    };
-    setState((prev) => ({
-      ...prev,
-      authorizedStaff: [newStaff, ...prev.authorizedStaff],
-      activityLogs: appendActivity(prev, `Authorized staff account: ${staff.name}`),
-    }));
-    notify(`Authorized staff account created for ${staff.name}`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ staff: AuthorizedStaff }>('/api/college/staff', {
+          method: 'POST',
+          body: JSON.stringify(staff),
+        });
+        setState((prev) => ({
+          ...prev,
+          authorizedStaff: [
+            res.staff,
+            ...prev.authorizedStaff.filter((s) => s.id !== res.staff.id),
+          ],
+        }));
+        notify(`Authorized staff account created for ${staff.name}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to authorize staff member.');
+      }
+    })();
   };
 
   const importAuthorizedStaff = (
     staffList: Array<Omit<AuthorizedStaff, 'id' | 'status'> & { status?: AuthorizedStaff['status'] }>
   ) => {
     if (staffList.length === 0) return;
-    const timestamp = Date.now();
-    const newItems: AuthorizedStaff[] = staffList.map((staff, idx) => ({
-      ...staff,
-      id: `st-${timestamp}-${idx}`,
-      status: staff.status === 'Suspended' ? 'Suspended' : 'Active',
-    }));
-    setState((prev) => ({
-      ...prev,
-      authorizedStaff: [...newItems, ...prev.authorizedStaff],
-      activityLogs: appendActivity(
-        prev,
-        `Imported ${newItems.length} authorized staff ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
-      ),
-    }));
-    notify(`Uploaded ${newItems.length} authorized staff ${newItems.length === 1 ? 'row' : 'rows'}.`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ count: number }>('/api/college/staff/import', {
+          method: 'POST',
+          body: JSON.stringify({ staffList }),
+        });
+        notify(`Uploaded ${res.count} authorized staff records.`);
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to import staff CSV.');
+      }
+    })();
   };
 
   const toggleStaffStatus = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      authorizedStaff: prev.authorizedStaff.map((s) =>
-        s.id === id ? { ...s, status: s.status === 'Active' ? 'Suspended' : 'Active' } : s
-      ),
-    }));
-    notify('Staff account status updated.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{ status: 'Active' | 'Suspended' }>(
+          `/api/college/staff/${id}/status`,
+          { method: 'PATCH' }
+        );
+        setState((prev) => ({
+          ...prev,
+          authorizedStaff: prev.authorizedStaff.map((s) =>
+            s.id === id ? { ...s, status: res.status } : s
+          ),
+        }));
+        notify('Staff account status updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update staff status.');
+      }
+    })();
   };
 
   const addAuthorizedStudent = (student: Omit<AuthorizedStudent, 'id' | 'status'>) => {
-    const newItem: AuthorizedStudent = {
-      ...student,
-      id: `astu-${Date.now()}`,
-      status: 'Active',
-    };
-    setState((prev) => ({
-      ...prev,
-      authorizedStudents: [newItem, ...prev.authorizedStudents],
-      activityLogs: appendActivity(prev, `Authorized student account: ${student.name} (${student.rollNo})`),
-    }));
-    notify(`Authorized student account created for ${student.name}`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ student: AuthorizedStudent }>('/api/college/students', {
+          method: 'POST',
+          body: JSON.stringify(student),
+        });
+        setState((prev) => ({
+          ...prev,
+          authorizedStudents: [
+            res.student,
+            ...prev.authorizedStudents.filter((s) => s.id !== res.student.id),
+          ],
+        }));
+        notify(`Authorized student account created for ${student.name}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to authorize student.');
+      }
+    })();
   };
 
   const importAuthorizedStudents = (
-    studentList: Array<Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }>
+    studentList: Array<
+      Omit<AuthorizedStudent, 'id' | 'status'> & { status?: AuthorizedStudent['status'] }
+    >
   ) => {
     if (studentList.length === 0) return;
-    const timestamp = Date.now();
-    const newItems: AuthorizedStudent[] = studentList.map((student, idx) => ({
-      ...student,
-      id: `astu-${timestamp}-${idx}`,
-      status: student.status === 'Suspended' ? 'Suspended' : 'Active',
-    }));
-    setState((prev) => ({
-      ...prev,
-      authorizedStudents: [...newItems, ...prev.authorizedStudents],
-      activityLogs: appendActivity(
-        prev,
-        `Imported ${newItems.length} authorized student ${newItems.length === 1 ? 'account' : 'accounts'} via CSV`
-      ),
-    }));
-    notify(`Uploaded ${newItems.length} authorized student ${newItems.length === 1 ? 'row' : 'rows'}.`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ count: number }>('/api/college/students/import', {
+          method: 'POST',
+          body: JSON.stringify({ studentList }),
+        });
+        notify(`Uploaded ${res.count} authorized student records.`);
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to import students CSV.');
+      }
+    })();
   };
 
   const toggleStudentStatus = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      authorizedStudents: prev.authorizedStudents.map((s) =>
-        s.id === id ? { ...s, status: s.status === 'Active' ? 'Suspended' : 'Active' } : s
-      ),
-    }));
-    notify('Student account status updated.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{ status: 'Active' | 'Suspended' }>(
+          `/api/college/students/${id}/status`,
+          { method: 'PATCH' }
+        );
+        setState((prev) => ({
+          ...prev,
+          authorizedStudents: prev.authorizedStudents.map((s) =>
+            s.id === id ? { ...s, status: res.status } : s
+          ),
+        }));
+        notify('Student account status updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update student status.');
+      }
+    })();
   };
 
   const addAnnouncement = (ann: Omit<CollegeAnnouncement, 'id' | 'date'>) => {
-    setState((prev) => {
-      const resolvedCollege = ann.college?.trim() || prev.collegeProfile.name.trim();
-      const item: CollegeAnnouncement = {
-        ...ann,
-        college: resolvedCollege || undefined,
-        id: `an-${Date.now()}`,
-        date: new Date().toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        }),
-      };
-      return {
-        ...prev,
-        announcements: [item, ...prev.announcements],
-        activityLogs: appendActivity(prev, `Published announcement: "${ann.title}"`),
-        notifications: pushNotification(prev, 'New Campus Announcement', ann.title),
-      };
-    });
-    notify(`Published announcement "${ann.title}"`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ announcement: CollegeAnnouncement }>('/api/announcements', {
+          method: 'POST',
+          body: JSON.stringify(ann),
+        });
+        setState((prev) => ({
+          ...prev,
+          announcements: [res.announcement, ...prev.announcements],
+        }));
+        notify(`Published announcement "${ann.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to publish announcement.');
+      }
+    })();
   };
 
   const addEventHackathon = (
     ev: Omit<EventHackathon, 'id' | 'registrations'> & { registrations?: number }
   ) => {
-    const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
-    const initialRegistrations = Math.max(0, Math.floor(Number(ev.registrations) || 0));
-    const item: EventHackathon = {
-      ...ev,
-      formLink: safeFormLink || undefined,
-      id: `ev-${Date.now()}`,
-      registrations: initialRegistrations,
-      registered: false,
-      registeredByKeys: [],
-    };
-    setState((prev) => ({
-      ...prev,
-      events: [item, ...prev.events],
-      activityLogs: appendActivity(prev, `Published ${ev.type}: "${ev.title}"`),
-      notifications: pushNotification(prev, `New ${ev.type}`, `${ev.title} (${ev.date})`),
-    }));
-    notify(`Published "${ev.title}"`);
+    void (async () => {
+      try {
+        let imagePath = ev.imagePath;
+        let finalImageUrl = ev.imageUrl;
+        if (ev.imageUrl && ev.imageUrl.startsWith('data:image/')) {
+          const imgFile = await dataUrlToFile(ev.imageUrl, `event_${Date.now()}.png`);
+          const uploaded = await uploadSignedFile('/api/events/upload-url', 'event-images', imgFile);
+          imagePath = uploaded.path;
+          finalImageUrl = uploaded.publicUrl;
+        }
+
+        const res = await apiFetch<{ event: EventHackathon }>('/api/events', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...ev,
+            formLink: normalizeSafeExternalUrl(ev.formLink) || null,
+            imagePath: imagePath || null,
+            imageUrl: finalImageUrl || null,
+          }),
+        });
+        setState((prev) => ({
+          ...prev,
+          events: [res.event, ...prev.events],
+        }));
+        notify(`Published "${ev.title}"`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to publish activity.');
+      }
+    })();
   };
 
   const updateEventHackathon = (
     id: string,
     updates: Partial<Omit<EventHackathon, 'id' | 'registered' | 'registeredByKeys'>>
   ) => {
-    setState((prev) => {
-      const existing = prev.events.find((ev) => ev.id === id);
-      if (!existing) return prev;
-      const nextFormLink =
-        updates.formLink !== undefined
-          ? normalizeSafeExternalUrl(updates.formLink) || undefined
-          : existing.formLink;
-      const nextCapacity =
-        updates.capacity !== undefined
-          ? Math.max(1, Number(updates.capacity) || existing.capacity)
-          : existing.capacity;
-      const nextRegistrations =
-        updates.registrations !== undefined
-          ? Math.max(0, Math.floor(Number(updates.registrations) || 0))
-          : existing.registrations;
-      return {
-        ...prev,
-        events: prev.events.map((ev) =>
-          ev.id === id
-            ? {
-                ...ev,
-                ...updates,
-                capacity: nextCapacity,
-                registrations: nextRegistrations,
-                formLink: nextFormLink,
-              }
-            : ev
-        ),
-        activityLogs: appendActivity(
-          prev,
-          `Updated event: "${updates.title?.trim() || existing.title}"`
-        ),
-      };
-    });
-    notify('Event details updated.');
+    void (async () => {
+      try {
+        let imagePath = updates.imagePath;
+        let finalImageUrl = updates.imageUrl;
+        if (updates.imageUrl && updates.imageUrl.startsWith('data:image/')) {
+          const imgFile = await dataUrlToFile(updates.imageUrl, `event_${Date.now()}.png`);
+          const uploaded = await uploadSignedFile('/api/events/upload-url', 'event-images', imgFile);
+          imagePath = uploaded.path;
+          finalImageUrl = uploaded.publicUrl;
+        }
+
+        await apiFetch(`/api/events/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ...updates,
+            ...(updates.formLink !== undefined
+              ? { formLink: normalizeSafeExternalUrl(updates.formLink) || null }
+              : {}),
+            ...(finalImageUrl !== undefined ? { imageUrl: finalImageUrl || null } : {}),
+            ...(imagePath !== undefined ? { imagePath: imagePath || null } : {}),
+          }),
+        });
+        notify('Event details updated.');
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update event.');
+      }
+    })();
   };
 
   const addClassStudent = (student: Omit<ClassStudentRecord, 'id'>) => {
-    const item: ClassStudentRecord = {
-      ...student,
-      id: `cs-${Date.now()}`,
-    };
-    setState((prev) => ({
-      ...prev,
-      classStudents: [item, ...prev.classStudents],
-      activityLogs: appendActivity(prev, `Added student ${student.name} (${student.rollNo})`),
-    }));
-    notify(`Added ${student.name} to ${student.classSection}.`);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ record: ClassStudentRecord }>('/api/staff/class-records', {
+          method: 'POST',
+          body: JSON.stringify(student),
+        });
+        setState((prev) => ({
+          ...prev,
+          classStudents: [res.record, ...prev.classStudents],
+        }));
+        notify(`Added ${student.name} to ${student.classSection}.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to add student record.');
+      }
+    })();
   };
 
   const updateStudentMentorNote = (studentId: string, note: string) => {
@@ -2150,28 +1759,42 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         st.id === studentId ? { ...st, mentorNote: note } : st
       ),
     }));
-    notify('Mentor note saved for student.');
+
+    void (async () => {
+      try {
+        await apiFetch(`/api/staff/class-records/${studentId}/note`, {
+          method: 'PUT',
+          body: JSON.stringify({ note }),
+        });
+        notify('Mentor note saved for student.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to save mentor note.');
+        void bootstrapWorkspace();
+      }
+    })();
   };
 
-  const addAuthorizedCollege = (
-    college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>
-  ) => {
-    const newCollege: PendingCollege = {
-      ...college,
-      id: `col-${Date.now()}`,
-      appliedOn: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      status: 'Approved',
-    };
-    setState((prev) => ({
-      ...prev,
-      pendingColleges: [newCollege, ...prev.pendingColleges],
-      activityLogs: appendActivity(prev, `Authorized college account: ${college.name}`),
-    }));
-    notify(`Authorized college account created for ${college.name}`);
+  // ---------------- ADMIN GOVERNANCE ----------------
+  const addAuthorizedCollege = (college: Omit<PendingCollege, 'id' | 'appliedOn' | 'status'>) => {
+    void (async () => {
+      try {
+        const res = await apiFetch<{ college: PendingCollege }>('/api/admin/colleges', {
+          method: 'POST',
+          body: JSON.stringify(college),
+        });
+        setState((prev) => ({
+          ...prev,
+          pendingColleges: [
+            res.college,
+            ...prev.pendingColleges.filter((c) => c.id !== res.college.id),
+          ],
+        }));
+        void refreshPublicDirectory();
+        notify(`Authorized college account created for ${college.name}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to authorize college.');
+      }
+    })();
   };
 
   const importAuthorizedColleges = (
@@ -2183,83 +1806,106 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     >
   ) => {
     if (collegeList.length === 0) return;
-    const timestamp = Date.now();
-    const todayLabel = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const newItems: PendingCollege[] = collegeList.map((college, idx) => {
-      const status: PendingCollege['status'] =
-        college.status === 'Pending' ||
-        college.status === 'Rejected' ||
-        college.status === 'Suspended'
-          ? college.status
-          : 'Approved';
-      return {
-        ...college,
-        id: `col-${timestamp}-${idx}`,
-        appliedOn: college.appliedOn?.trim() || todayLabel,
-        status,
-      };
-    });
-    setState((prev) => ({
-      ...prev,
-      pendingColleges: [...newItems, ...prev.pendingColleges],
-      activityLogs: appendActivity(
-        prev,
-        `Imported ${newItems.length} authorized ${newItems.length === 1 ? 'college' : 'colleges'} via CSV`
-      ),
-    }));
-    notify(
-      `Uploaded ${newItems.length} authorized college ${newItems.length === 1 ? 'row' : 'rows'}.`
-    );
+    void (async () => {
+      try {
+        const res = await apiFetch<{ count: number }>('/api/admin/colleges/import', {
+          method: 'POST',
+          body: JSON.stringify({ colleges: collegeList }),
+        });
+        notify(`Uploaded ${res.count} authorized college records.`);
+        void refreshPublicDirectory();
+        void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to import colleges CSV.');
+      }
+    })();
   };
 
   const toggleCollegeStatus = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      pendingColleges: prev.pendingColleges.map((c) =>
-        c.id === id
-          ? { ...c, status: c.status === 'Approved' ? 'Suspended' : 'Approved' }
-          : c
-      ),
-      activityLogs: appendActivity(prev, 'Updated authorized college status'),
-    }));
-    notify('College account status updated.');
+    void (async () => {
+      try {
+        const res = await apiFetch<{ status: PendingCollege['status'] }>(
+          `/api/admin/colleges/${id}/status`,
+          { method: 'PATCH' }
+        );
+        setState((prev) => ({
+          ...prev,
+          pendingColleges: prev.pendingColleges.map((c) =>
+            c.id === id ? { ...c, status: res.status } : c
+          ),
+        }));
+        void refreshPublicDirectory();
+        notify('College account status updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to toggle college status.');
+      }
+    })();
   };
 
   const reviewPendingCollege = (
     id: string,
     status: 'Approved' | 'Rejected' | 'Suspended'
   ) => {
-    setState((prev) => ({
-      ...prev,
-      pendingColleges: prev.pendingColleges.map((c) => (c.id === id ? { ...c, status } : c)),
-      activityLogs: appendActivity(prev, `College verification marked ${status}`),
-    }));
-    notify(`College verification marked ${status}.`);
+    if (status === 'Suspended') {
+      toggleCollegeStatus(id);
+      return;
+    }
+    void (async () => {
+      try {
+        await apiFetch(`/api/admin/colleges/${id}/review`, {
+          method: 'PATCH',
+          body: JSON.stringify({ decision: status }),
+        });
+        setState((prev) => ({
+          ...prev,
+          pendingColleges: prev.pendingColleges.map((c) => (c.id === id ? { ...c, status } : c)),
+        }));
+        void refreshPublicDirectory();
+        notify(`College verification marked ${status}.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to review college.');
+      }
+    })();
   };
 
   const updateUserRoleOrStatus = (
     id: string,
     updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
   ) => {
-    setState((prev) => ({
-      ...prev,
-      platformUsers: prev.platformUsers.map((u) => (u.id === id ? { ...u, ...updates } : u)),
-      activityLogs: appendActivity(prev, 'Updated user role or account status'),
-    }));
-    notify('User account updated.');
+    void (async () => {
+      try {
+        await apiFetch(`/api/admin/users/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        });
+        setState((prev) => ({
+          ...prev,
+          platformUsers: prev.platformUsers.map((u) => (u.id === id ? { ...u, ...updates } : u)),
+        }));
+        notify('User account updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to update user.');
+      }
+    })();
   };
 
   const moderateReportedItem = (id: string, status: 'Dismissed' | 'Removed') => {
-    setState((prev) => ({
-      ...prev,
-      reportedItems: prev.reportedItems.map((r) => (r.id === id ? { ...r, status } : r)),
-      activityLogs: appendActivity(prev, `Moderated reported content (${status})`),
-    }));
-    notify(`Reported content marked ${status}.`);
+    void (async () => {
+      try {
+        await apiFetch(`/api/admin/reports/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ action: status }),
+        });
+        setState((prev) => ({
+          ...prev,
+          reportedItems: prev.reportedItems.map((r) => (r.id === id ? { ...r, status } : r)),
+        }));
+        notify(`Reported content marked ${status}.`);
+        if (status === 'Removed') void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to moderate item.');
+      }
+    })();
   };
 
   const reportSuspiciousOpportunity = (report: {
@@ -2270,67 +1916,67 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     riskLevel: 'High' | 'Medium';
     reportedBy?: string;
   }) => {
-    const cleanTitle = report.title.trim();
-    const cleanReason = report.flagReason.trim();
-    if (!cleanTitle || !cleanReason) return;
-    const rawUrl = (report.externalUrl ?? '').trim();
-    const normalizedUrl = rawUrl ? normalizeSafeExternalUrl(rawUrl) || rawUrl : 'Not provided';
-    const newReport: SuspiciousOpportunity = {
-      id: `so-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: cleanTitle,
-      source: report.source.trim() || 'User Report',
-      flagReason: cleanReason,
-      submittedOn: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      externalUrl: normalizedUrl,
-      riskLevel: report.riskLevel,
-      status: 'Under Review',
-      reportedBy: report.reportedBy?.trim() || undefined,
-    };
-    setState((prev) => ({
-      ...prev,
-      suspiciousOpportunities: [newReport, ...prev.suspiciousOpportunities],
-      activityLogs: appendActivity(
-        prev,
-        `User reported suspicious opportunity: "${cleanTitle}"`
-      ),
-      notifications: pushNotification(
-        prev,
-        'Suspicious Opportunity Reported',
-        `"${cleanTitle}" was reported for Admin review.`
-      ),
-    }));
-    notify('Report sent to Admin for review.');
+    void (async () => {
+      try {
+        await apiFetch('/api/public/suspicious-opportunities', {
+          method: 'POST',
+          body: JSON.stringify(report),
+        });
+        notify('Report sent to Admin for review.');
+        if (activeRole === 'admin') void bootstrapWorkspace();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to send report.');
+      }
+    })();
   };
 
   const reviewSuspiciousOpportunity = (id: string, status: 'Verified Safe' | 'Taken Down') => {
-    setState((prev) => ({
-      ...prev,
-      suspiciousOpportunities: prev.suspiciousOpportunities.map((o) =>
-        o.id === id ? { ...o, status } : o
-      ),
-      activityLogs: appendActivity(prev, `Reviewed flagged opportunity (${status})`),
-    }));
-    notify(`Opportunity marked ${status}.`);
+    void (async () => {
+      try {
+        await apiFetch(`/api/admin/suspicious-opportunities/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ decision: status }),
+        });
+        setState((prev) => ({
+          ...prev,
+          suspiciousOpportunities: prev.suspiciousOpportunities.map((o) =>
+            o.id === id ? { ...o, status } : o
+          ),
+        }));
+        notify(`Opportunity marked ${status}.`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to review opportunity.');
+      }
+    })();
   };
 
   const updatePlatformSettings = (updates: Partial<PlatformSettings>) => {
     setState((prev) => ({
       ...prev,
       platformSettings: { ...prev.platformSettings, ...updates },
-      activityLogs: appendActivity(prev, 'Updated platform system settings'),
     }));
-    notify('System settings updated.');
+
+    void (async () => {
+      try {
+        const res = await apiFetch<{ settings: PlatformSettings }>('/api/admin/settings', {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        });
+        setState((prev) => ({ ...prev, platformSettings: res.settings }));
+        notify('System settings updated.');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Failed to save platform settings.');
+      }
+    })();
   };
 
+  // ---------------- NOTIFICATIONS ----------------
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
+    void apiFetch(`/api/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {});
   };
 
   const markAllNotificationsRead = () => {
@@ -2338,6 +1984,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
     }));
+    void apiFetch('/api/notifications/mark-all-read', { method: 'POST' }).catch(() => {});
   };
 
   const clearNotifications = () => {
@@ -2345,12 +1992,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       notifications: [],
     }));
+    void apiFetch('/api/notifications', { method: 'DELETE' }).catch(() => {});
   };
 
   return (
     <AppStateContext.Provider
       value={{
         ...state,
+        currentUserId,
+        authInitializing,
+        publicColleges,
         page,
         activeRole,
         selectedAuthRole,
@@ -2361,13 +2012,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         goBack,
         setSelectedAuthRole,
         setActiveDashboardTab,
+        bootstrapWorkspace,
+        refreshPublicDirectory,
         loginAsRole,
         logout,
         notify,
         dismissToast,
         clearWorkspaceData,
         updateStudentProfile,
-        updateStaffProfile,
         toggleBookmarkMaterial,
         downloadMaterial,
         addStudyMaterial,
@@ -2393,6 +2045,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addPlacementOpportunity,
         applyPlacement,
         updateCollegeProfile,
+        updateStaffProfile,
         addAuthorizedStaff,
         importAuthorizedStaff,
         toggleStaffStatus,

@@ -63,6 +63,7 @@ const COLLEGE_NAV: NavItem[] = [
 
 export const CollegeDashboard: React.FC = () => {
   const {
+    currentUserId,
     collegeProfile,
     authorizedStaff,
     authorizedStudents,
@@ -1316,7 +1317,7 @@ export const CollegeDashboard: React.FC = () => {
           authorName={`${collegeDisplayName} Academic Cell`}
           authorRole="College"
           collegeName={collegeDisplayName}
-          ownerKey={`college:${normalizedCollegeName || 'portal'}`}
+          ownerKey={currentUserId || `college:${normalizedCollegeName || 'portal'}`}
           searchQuery={searchQuery}
           initialShowUpload
           canApprove

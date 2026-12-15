@@ -1,0 +1,414 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { authenticate } from '../middleware/authenticate';
+import { asyncHandler } from '../middleware/errorHandler';
+import { authRateLimiter } from '../middleware/rateLimiter';
+import { validateBody } from '../middleware/validateRequest';
+import { buildWorkspaceBootstrap } from '../services/bootstrapService';
+import { ApiError, AuthenticatedRequest } from '../types/api';
+import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin';
+
+const router = Router();
+
+const onboardingSchema = z.object({
+  mode: z.enum(['login', 'register']).default('login'),
+  requestedRole: z.enum(['student', 'college', 'staff', 'admin']).default('student'),
+  fullName: z.string().trim().max(150).optional().default(''),
+  collegeName: z.string().trim().max(200).optional().default(''),
+  usn: z.string().trim().max(60).optional().default(''),
+  aisheCode: z.string().trim().max(60).optional().default(''),
+  location: z.string().trim().max(150).optional().default('India'),
+  department: z.string().trim().max(120).optional().default(''),
+});
+
+const adminBootstrapSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(8),
+});
+
+router.get(
+  '/me',
+  authenticate,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    res.json({ user: req.user });
+  })
+);
+
+router.get(
+  '/bootstrap',
+  authenticate,
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    if (!req.user) throw new ApiError(401, 'Authentication required.');
+    const state = await buildWorkspaceBootstrap(req.user);
+    res.json(state);
+  })
+);
+
+/**
+ * Server-side Admin Bootstrap:
+ * Ensures the platform Super Admin account configured via ADMIN_BOOTSTRAP_EMAIL & ADMIN_BOOTSTRAP_PASSWORD
+ * exists in Supabase Auth and has `profiles.role = 'admin'`. Never hardcoded in frontend or source.
+ */
+router.post(
+  '/admin-bootstrap',
+  authRateLimiter,
+  validateBody(adminBootstrapSchema),
+  asyncHandler(async (req, res) => {
+    const envEmail = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+    const envPassword = process.env.ADMIN_BOOTSTRAP_PASSWORD?.trim();
+    if (!envEmail || !envPassword) {
+      throw new ApiError(
+        503,
+        'Admin bootstrap is not configured on the server (set ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD).'
+      );
+    }
+
+    const { email, password } = req.body as z.infer<typeof adminBootstrapSchema>;
+    if (email.toLowerCase() !== envEmail || password !== envPassword) {
+      throw new ApiError(403, 'You are not authorized for Administrator access.');
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data: listData, error: listErr } = await supabase.auth.admin.listUsers({
+      page: 1,
+      perPage: 200,
+    });
+    if (listErr) throw new ApiError(500, 'Failed to query auth directory.');
+
+    let adminUser = listData.users.find((u) => (u.email || '').toLowerCase() === envEmail);
+    if (!adminUser) {
+      const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+        email: envEmail,
+        password: envPassword,
+        email_confirm: true,
+        user_metadata: { full_name: 'Platform Super Admin' },
+      });
+      if (createErr || !created.user) {
+        throw new ApiError(500, createErr?.message || 'Failed to provision Admin auth user.');
+      }
+      adminUser = created.user;
+    }
+
+    await supabase.from('profiles').upsert({
+      id: adminUser.id,
+      full_name: 'Platform Super Admin',
+      email: envEmail,
+      role: 'admin',
+      account_status: 'Active',
+    });
+
+    await logAuditEvent({
+      actorId: adminUser.id,
+      actorRole: 'admin',
+      event: `Admin account verified and ready (${envEmail})`,
+    });
+
+    res.json({ ok: true, email: envEmail });
+  })
+);
+
+/**
+ * Post-authentication onboarding & institutional authorization verification.
+ * Runs after Supabase Auth signUp / signInWithPassword / Google OAuth.
+ */
+router.post(
+  '/complete-onboarding',
+  authRateLimiter,
+  authenticate,
+  validateBody(onboardingSchema),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const user = req.user!;
+    const body = req.body as z.infer<typeof onboardingSchema>;
+    const supabase = getSupabaseAdmin();
+    const cleanEmail = user.email.trim().toLowerCase();
+
+    // Update display name if provided
+    if (body.fullName && body.fullName !== user.fullName) {
+      await supabase.from('profiles').update({ full_name: body.fullName }).eq('id', user.id);
+    }
+
+    if (body.requestedRole === 'admin') {
+      if (user.role !== 'admin') {
+        throw new ApiError(403, 'You are not authorized for Admin Panel access.');
+      }
+      res.json({ ok: true, role: 'admin', status: 'Active' });
+      return;
+    }
+
+    // Fetch existing colleges
+    const { data: colleges } = await supabase.from('colleges').select('*');
+    const collegeList = colleges ?? [];
+    const normInputCollege = normalizeCollegeName(body.collegeName);
+
+    const findCollegeByInput = () => {
+      if (normInputCollege) {
+        return collegeList.find((c) => c.normalized_name === normInputCollege);
+      }
+      return undefined;
+    };
+
+    // ---------------- COLLEGE ROLE ----------------
+    if (body.requestedRole === 'college') {
+      let matchedCollege = collegeList.find(
+        (c) =>
+          c.official_email.toLowerCase() === cleanEmail ||
+          (body.aisheCode && c.aishe_code.toUpperCase() === body.aisheCode.toUpperCase())
+      );
+
+      if (!matchedCollege && normInputCollege) {
+        matchedCollege = findCollegeByInput();
+      }
+
+      if (matchedCollege) {
+        if (matchedCollege.verification_status === 'Suspended') {
+          throw new ApiError(403, 'This institution account is currently suspended by Admin.');
+        }
+        if (matchedCollege.verification_status === 'Rejected') {
+          throw new ApiError(403, 'This institution verification request was rejected.');
+        }
+        if (matchedCollege.verification_status === 'Pending' && body.mode === 'login') {
+          throw new ApiError(403, 'Your institution registration is pending Admin approval.');
+        }
+
+        const isApproved = matchedCollege.verification_status === 'Approved';
+        await supabase.from('profiles').update({ role: 'college' }).eq('id', user.id);
+        await supabase.from('college_memberships').upsert(
+          {
+            user_id: user.id,
+            college_id: matchedCollege.id,
+            membership_type: 'college_admin',
+            status: isApproved ? 'Active' : 'Pending',
+            approved_at: isApproved ? new Date().toISOString() : null,
+          },
+          { onConflict: 'user_id,college_id' }
+        );
+
+        res.json({
+          ok: true,
+          role: 'college',
+          collegeId: matchedCollege.id,
+          verificationStatus: matchedCollege.verification_status,
+        });
+        return;
+      }
+
+      if (body.mode === 'login') {
+        throw new ApiError(403, 'You are not authorized by Admin. Register your institution first.');
+      }
+
+      if (!body.collegeName) {
+        throw new ApiError(400, 'Please enter your College / Institution Name.');
+      }
+
+      const { data: newCollege, error: colErr } = await supabase
+        .from('colleges')
+        .insert({
+          college_name: body.collegeName,
+          aishe_code: body.aisheCode ? body.aisheCode.toUpperCase() : 'AISHE-PENDING',
+          official_email: cleanEmail,
+          location: body.location || 'India',
+          verification_status: 'Pending',
+          created_by: user.id,
+        })
+        .select()
+        .single();
+
+      if (colErr || !newCollege) {
+        throw new ApiError(500, colErr?.message || 'Failed to submit college registration.');
+      }
+
+      await supabase.from('college_verification_requests').insert({
+        college_id: newCollege.id,
+        submitted_by: user.id,
+        aishe_code: newCollege.aishe_code,
+        official_email: cleanEmail,
+        status: 'Pending',
+      });
+
+      await supabase.from('profiles').update({ role: 'college' }).eq('id', user.id);
+      await supabase.from('college_memberships').upsert(
+        {
+          user_id: user.id,
+          college_id: newCollege.id,
+          membership_type: 'college_admin',
+          status: 'Pending',
+        },
+        { onConflict: 'user_id,college_id' }
+      );
+
+      await logAuditEvent({
+        actorId: user.id,
+        actorRole: 'college',
+        event: `Submitted new institution verification request: ${body.collegeName}`,
+        entityType: 'college',
+        entityId: newCollege.id,
+      });
+
+      res.status(201).json({
+        ok: true,
+        role: 'college',
+        collegeId: newCollege.id,
+        verificationStatus: 'Pending',
+        message: 'Institution submitted for Admin approval.',
+      });
+      return;
+    }
+
+    // ---------------- STAFF ROLE ----------------
+    if (body.requestedRole === 'staff') {
+      const { data: staffRows } = await supabase
+        .from('authorized_staff')
+        .select('*')
+        .ilike('email', cleanEmail);
+
+      const activeAllowlist = (staffRows ?? []).find((s) => s.status === 'Active');
+      const suspendedAllowlist = (staffRows ?? []).find((s) => s.status === 'Suspended');
+
+      if (suspendedAllowlist) {
+        throw new ApiError(403, 'Your faculty access has been suspended by your institution.');
+      }
+
+      if (!activeAllowlist && body.mode === 'login') {
+        // Also check existing active membership
+        const { data: existingMembership } = await supabase
+          .from('college_memberships')
+          .select('college_id, status')
+          .eq('user_id', user.id)
+          .eq('membership_type', 'staff')
+          .eq('status', 'Active')
+          .maybeSingle();
+
+        if (!existingMembership) {
+          throw new ApiError(403, 'You are not authorized by your institution.');
+        }
+      }
+
+      const matchedCol = activeAllowlist
+        ? collegeList.find((c) => c.id === activeAllowlist.college_id)
+        : findCollegeByInput();
+
+      if (body.mode === 'register' && !activeAllowlist && !matchedCol) {
+        throw new ApiError(
+          400,
+          'Institution not found. Ask your College Portal admin to authorize your faculty email or register the college first.'
+        );
+      }
+
+      const membershipStatus = activeAllowlist ? 'Active' : 'Pending';
+      await supabase.from('profiles').update({ role: 'staff' }).eq('id', user.id);
+
+      if (matchedCol) {
+        await supabase.from('college_memberships').upsert(
+          {
+            user_id: user.id,
+            college_id: matchedCol.id,
+            membership_type: 'staff',
+            status: membershipStatus,
+            approved_at: membershipStatus === 'Active' ? new Date().toISOString() : null,
+          },
+          { onConflict: 'user_id,college_id' }
+        );
+      }
+
+      await supabase.from('staff_profiles').upsert(
+        {
+          user_id: user.id,
+          college_id: matchedCol?.id ?? null,
+          college_name: matchedCol?.college_name || body.collegeName || '',
+          department: activeAllowlist?.department || body.department || '',
+          designation: activeAllowlist?.designation || 'Faculty',
+        },
+        { onConflict: 'user_id' }
+      );
+
+      res.json({
+        ok: true,
+        role: 'staff',
+        collegeId: matchedCol?.id ?? null,
+        membershipStatus,
+      });
+      return;
+    }
+
+    // ---------------- STUDENT ROLE ----------------
+    const cleanUsn = body.usn.trim().toUpperCase();
+    const { data: stuAllowRows } = await supabase
+      .from('authorized_students')
+      .select('*')
+      .or(
+        cleanUsn
+          ? `email.ilike.${cleanEmail},roll_no.ilike.${cleanUsn}`
+          : `email.ilike.${cleanEmail}`
+      );
+
+    const activeStuAllow = (stuAllowRows ?? []).find((s) => s.status === 'Active');
+    const suspendedStuAllow = (stuAllowRows ?? []).find((s) => s.status === 'Suspended');
+
+    if (suspendedStuAllow) {
+      throw new ApiError(403, 'Your student account is suspended by your institution.');
+    }
+
+    const matchedCol = activeStuAllow
+      ? collegeList.find((c) => c.id === activeStuAllow.college_id)
+      : findCollegeByInput();
+
+    if (body.mode === 'login' && !activeStuAllow) {
+      // Allow login if student already completed onboarding previously (e.g. Google OAuth or registered student)
+      const { data: existingStuProf } = await supabase
+        .from('student_profiles')
+        .select('college_id, college_name')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (!existingStuProf && !matchedCol) {
+        throw new ApiError(403, 'You are not authorized by your institution yet.');
+      }
+    }
+
+    await supabase.from('profiles').update({ role: 'student' }).eq('id', user.id);
+
+    if (matchedCol) {
+      await supabase.from('college_memberships').upsert(
+        {
+          user_id: user.id,
+          college_id: matchedCol.id,
+          membership_type: 'student',
+          status: 'Active',
+          approved_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,college_id' }
+      );
+    }
+
+    const { data: existingStudentProf } = await supabase
+      .from('student_profiles')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    await supabase.from('student_profiles').upsert(
+      {
+        user_id: user.id,
+        college_id: matchedCol?.id ?? existingStudentProf?.college_id ?? null,
+        college_name:
+          matchedCol?.college_name || body.collegeName || existingStudentProf?.college_name || '',
+        roll_number: cleanUsn || activeStuAllow?.roll_no || existingStudentProf?.roll_number || '',
+        branch: activeStuAllow?.branch || existingStudentProf?.branch || '',
+        semester: activeStuAllow?.semester || existingStudentProf?.semester || '',
+        section: activeStuAllow?.section || existingStudentProf?.section || '',
+        cgpa: existingStudentProf?.cgpa || '',
+        bio: existingStudentProf?.bio || '',
+      },
+      { onConflict: 'user_id' }
+    );
+
+    res.json({
+      ok: true,
+      role: 'student',
+      collegeId: matchedCol?.id ?? existingStudentProf?.college_id ?? null,
+      membershipStatus: 'Active',
+    });
+  })
+);
+
+export default router;

@@ -50,49 +50,32 @@ Students across different colleges often lack a centralized platform to collabor
 
 ## Tech Stack
 
-- **Framework**: React 19 + TypeScript
-- **Build Tool**: Vite 8
-- **Styling**: Tailwind CSS v4
-- **Icons**: Lucide React
-- **State Persistence**: React Context + `localStorage` (front-end only)
+- **Frontend**: React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + Lucide React
+- **Backend**: Express.js + TypeScript (`server.ts` & `server/`) with Zod validation, Helmet, and Rate Limiting
+- **Database, Auth, Storage & Realtime**: Supabase (PostgreSQL + RLS + Supabase Auth + Private/Public Storage Buckets + Realtime)
+- **AI Engine**: Google Gemini API (`@google/genai`) server-side for CareerPilot Chat, Resume Extraction, and ATS Resume Improver
 
 ---
 
 ## Project Structure
 
 ```text
-├── index.html
-├── package.json
-├── public/
-│   └── assets/aistudio/          # Brand logo & static media assets
+├── server.ts                     # Express + Vite server entry point
+├── BACKEND_SETUP.md              # Supabase SQL migration, OAuth, Storage & API guide
+├── supabase/
+│   └── migrations/               # PostgreSQL schema, RLS policies & storage buckets
+├── server/
+│   ├── middleware/               # JWT auth, role guards, Zod validation, rate limiting
+│   ├── routes/                   # Modular Express REST endpoints
+│   ├── services/                 # Workspace bootstrap & aggregation services
+│   └── utils/                    # Supabase Admin client & helpers
 └── src/
     ├── App.tsx                   # Top-level view routing and toast notifications
-    ├── index.css                 # Tailwind v4 configuration and typography tokens
-    ├── main.tsx
-    ├── types/
-    │   └── univexa.ts            # TypeScript interfaces across all roles
-    ├── data/
-    │   └── seedData.ts           # Initial seed records for students, colleges, staff, and admin
-    ├── context/
-    │   └── AppStateContext.tsx   # Shared client-side state & localStorage persistence
-    └── components/
-        ├── auth/
-        │   └── AuthFlow.tsx      # Role selector, Login, and Registration screens
-        ├── career/
-        │   └── CareerPilotView.tsx
-        ├── common/
-        │   └── BrandMark.tsx     # Univexa logo & DynamicEcosystemLogo
-        ├── community/
-        │   └── CommunityView.tsx
-        ├── dashboards/
-        │   ├── AdminDashboard.tsx
-        │   ├── CollegeDashboard.tsx
-        │   ├── StaffDashboard.tsx
-        │   └── StudentDashboard.tsx
-        ├── home/
-        │   └── HomePage.tsx
-        └── layout/
-            └── DashboardShell.tsx
+    ├── supabaseClient.js         # Env-configured Supabase browser client
+    ├── lib/apiClient.ts          # Authenticated fetch & signed upload helpers
+    ├── types/univexa.ts          # Shared TypeScript interfaces
+    ├── context/AppStateContext.tsx
+    └── components/               # Auth, Home, CareerPilot, Community, Projects & Dashboards
 ```
 
 ---
@@ -104,13 +87,19 @@ Students across different colleges often lack a centralized platform to collabor
    npm install
    ```
 
-2. **Start the development server**:
+2. **Configure environment variables**:
+   Copy `.env.example` to `.env` and fill in your Supabase URL, keys, Gemini API key, and Admin bootstrap credentials.
+
+3. **Run database & storage migrations**:
+   Execute the SQL files in `supabase/migrations/` (`001`, `002`, `003`) inside your Supabase SQL Editor. See `BACKEND_SETUP.md` for full setup instructions.
+
+4. **Start the full-stack server**:
    ```bash
    npm run dev
    ```
-   The app runs on `http://localhost:3000`.
+   The app and API run on `http://localhost:3000`.
 
-3. **Type-check and build for production**:
+5. **Type-check and build for production**:
    ```bash
    npm run lint
    npm run build
@@ -120,7 +109,6 @@ Students across different colleges often lack a centralized platform to collabor
 
 ## Contact
 
-- **Email**: mushtaqraza927@gmail.com
-- **Phone**: +91 9480125192
+- **Email**: support@univexa.in
 
 © 2026 Univexa. All rights reserved.

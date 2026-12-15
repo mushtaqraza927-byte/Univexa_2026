@@ -69,6 +69,7 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
   canApprove = false,
 }) => {
   const {
+    currentUserId,
     studyMaterials,
     platformSettings,
     addStudyMaterial,
@@ -188,62 +189,40 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
     }
 
     setIsUploading(true);
-    setUploadProgress(15);
+    setUploadProgress(45);
 
     const fileToUpload = selectedFile;
-    const reader = new FileReader();
+    addStudyMaterial({
+      title: matForm.title.trim(),
+      subject: matForm.subject.trim(),
+      semester: matForm.semester || 'General',
+      college: collegeName,
+      author: authorName,
+      authorRole,
+      ownerKey: currentUserId || ownerKey,
+      resourceType: matForm.resourceType,
+      approved: authorRole === 'Staff' || authorRole === 'College',
+      summary: matForm.summary.trim() || `${matForm.resourceType} uploaded by ${authorName}.`,
+      fileName: fileToUpload.name,
+      fileSize: fileToUpload.size,
+      fileMimeType: fileToUpload.type,
+      fileObj: fileToUpload,
+    });
 
-    reader.onprogress = (ev) => {
-      if (ev.lengthComputable) {
-        const pct = Math.min(75, Math.max(20, Math.round((ev.loaded / ev.total) * 75)));
-        setUploadProgress(pct);
-      }
-    };
-
-    reader.onerror = () => {
+    setUploadProgress(100);
+    setTimeout(() => {
       setIsUploading(false);
+      setSelectedFile(null);
+      setMatForm({
+        title: '',
+        subject: '',
+        semester: defaultSemester,
+        resourceType: 'PDF Notes',
+        summary: '',
+      });
+      setSuccessMsg(`"${fileToUpload.name}" queued for secure upload.`);
       setUploadProgress(0);
-      setErrorMsg('Unable to read the selected file. Please try selecting it again.');
-    };
-
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : undefined;
-      setUploadProgress(85);
-
-      setTimeout(() => {
-        setUploadProgress(100);
-        addStudyMaterial({
-          title: matForm.title.trim(),
-          subject: matForm.subject.trim(),
-          semester: matForm.semester || 'General',
-          college: collegeName,
-          author: authorName,
-          authorRole,
-          ownerKey,
-          resourceType: matForm.resourceType,
-          approved: authorRole === 'Staff' || authorRole === 'College',
-          summary: matForm.summary.trim() || `${matForm.resourceType} uploaded by ${authorName}.`,
-          fileName: fileToUpload.name,
-          fileSize: fileToUpload.size,
-          fileMimeType: fileToUpload.type,
-          fileDataUrl: dataUrl,
-        });
-
-        setIsUploading(false);
-        setSelectedFile(null);
-        setMatForm({
-          title: '',
-          subject: '',
-          semester: defaultSemester,
-          resourceType: 'PDF Notes',
-          summary: '',
-        });
-        setSuccessMsg(`"${fileToUpload.name}" uploaded successfully.`);
-        setTimeout(() => setUploadProgress(0), 600);
-      }, 280);
-    };
-
-    reader.readAsDataURL(fileToUpload);
+    }, 300);
   };
 
   return (
@@ -531,7 +510,9 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredMaterials.map((mat) => {
-            const isOwner = Boolean(mat.ownerKey && mat.ownerKey === ownerKey);
+            const isOwner =
+              Boolean(mat.ownerKey && (mat.ownerKey === ownerKey || mat.ownerKey === currentUserId)) ||
+              authorRole === 'College';
             return (
               <div
                 key={mat.id}

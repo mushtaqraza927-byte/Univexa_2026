@@ -29,6 +29,7 @@ interface CommunityViewProps {
 
 export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = false }) => {
   const {
+    currentUserId,
     communityPosts,
     communities,
     studentProfile,
@@ -122,9 +123,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       ? 'Univexa'
       : studentProfile.college.trim() || 'Campus Network';
 
-  const currentUserKey = `${activeRole || 'user'}:${
-    loggedInEmail.toLowerCase() || authorName.toLowerCase()
-  }`;
+  const currentUserKey =
+    currentUserId ||
+    `${activeRole || 'user'}:${loggedInEmail.toLowerCase() || authorName.toLowerCase()}`;
 
   const isCreatorOf = (group: CommunityGroup) =>
     (Boolean(group.ownerKey) && group.ownerKey === currentUserKey) ||
@@ -308,7 +309,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const handleShare = (postId: string) => {
-    if (selectedCommunity && !selectedCommunity.joined) {
+    if (selectedCommunity && !isMemberOf(selectedCommunity)) {
       notify(`Join "${selectedCommunity.name}" to share posts.`);
       return;
     }

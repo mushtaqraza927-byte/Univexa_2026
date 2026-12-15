@@ -12,10 +12,11 @@ import {
   User,
   UserCheck,
 } from 'lucide-react';
-import { useAppState, normalizeCollegeName } from '../../context/AppStateContext';
+import { useAppState } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
-import { supabase } from '../../supabaseClient.js';
+import { apiFetch } from '../../lib/apiClient';
+import { isSupabaseConfigured, supabase } from '../../supabaseClient.js';
 
 const ROLE_META: Record<
   UserRole,
@@ -82,14 +83,11 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     selectedAuthRole,
     setSelectedAuthRole,
     collegeProfile,
-    registeredStudents,
-    authorizedStaff,
-    authorizedStudents,
-    pendingColleges,
+    publicColleges,
+    bootstrapWorkspace,
     navigateTo,
     canGoBack,
     goBack,
-    loginAsRole,
     notify,
   } = useAppState();
   const [usn, setUsn] = useState('');
@@ -114,6 +112,14 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (!isSupabaseConfigured) {
+      setErrorMsg(
+        'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.'
+      );
+      return;
+    }
+
     const hasStudentIdentifier =
       selectedAuthRole === 'student' ? Boolean(email.trim() || usn.trim()) : Boolean(email.trim());
 
@@ -148,23 +154,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       return;
     }
 
-    // Admin login: No registration required, direct verification and redirect to Admin Panel
-    if (selectedAuthRole === 'admin') {
-      if (
-        cleanEmail !== 'admin.univexa@gmail.com' ||
-        password.trim() !== '2026@Univexa'
-      ) {
-        setErrorMsg('U are not Authorized By Admin');
-        return;
-      }
-
-      loginAsRole('admin', 'Administrator', 'admin.univexa@gmail.com');
-      navigateTo('dashboard', { role: 'admin' });
-      notify('Welcome to Admin Panel!');
-      return;
-    }
-
-    if (mode === 'register' && !fullName.trim()) {
+    if (mode === 'register' && selectedAuthRole !== 'admin' && !fullName.trim()) {
       setErrorMsg('Please provide your full name.');
       return;
     }
@@ -177,60 +167,59 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       return;
     }
 
-    if (mode === 'login') {
-      if (selectedAuthRole === 'staff') {
-        const staffMatch = authorizedStaff.find(
-          (st) => st.email.trim().toLowerCase() === cleanEmail && st.status === 'Active'
-        );
-        if (!staffMatch) {
-          setErrorMsg('U are not Authorized By institute');
-          return;
-        }
-      } else if (selectedAuthRole === 'student') {
-        const studentMatch = authorizedStudents.find(
-          (stu) =>
-            (cleanEmail && stu.email.trim().toLowerCase() === cleanEmail) ||
-            (cleanUsn && stu.rollNo.trim().toLowerCase() === cleanUsn)
-        );
-        if (!studentMatch || studentMatch.status !== 'Active') {
-          setErrorMsg('U are not Authorized By institute');
-          return;
-        }
-        if (
-          collegeName.trim() &&
-          collegeProfile.name.trim() &&
-          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeProfile.name)
-        ) {
-          setErrorMsg('U are not Authorized By institute');
-          return;
-        }
-      } else if (selectedAuthRole === 'college') {
-        const collegeMatch = pendingColleges.find(
-          (c) =>
-            (c.officialEmail.trim().toLowerCase() === cleanEmail ||
-              c.aisheCode.trim().toLowerCase() === cleanEmail) &&
-            c.status === 'Approved'
-        );
-        if (!collegeMatch) {
-          setErrorMsg('U are not Authorized By Admin');
-          return;
-        }
-        if (
-          collegeName.trim() &&
-          normalizeCollegeName(collegeName) !== normalizeCollegeName(collegeMatch.name)
-        ) {
-          setErrorMsg('U are not Authorized By Admin');
-          return;
-        }
-      }
-    }
-
     setIsLoading(true);
     try {
+      // Admin login: verify via Supabase Auth + server-side /api/auth/admin-bootstrap
+      if (selectedAuthRole === 'admin') {
+        let signInRes = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: password.trim(),
+        });
+
+        if (signInRes.error) {
+          await apiFetch('/api/auth/admin-bootstrap', {
+            method: 'POST',
+            skipAuth: true,
+            body: JSON.stringify({
+              email: cleanEmail,
+              password: password.trim(),
+            }),
+          });
+          signInRes = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: password.trim(),
+          });
+        }
+
+        if (signInRes.error || !signInRes.data.session) {
+          setErrorMsg(signInRes.error?.message || 'Unable to sign in as Administrator.');
+          setIsLoading(false);
+          return;
+        }
+
+        const resolvedRole = await bootstrapWorkspace({
+          redirectToDashboard: true,
+          preferredRole: 'admin',
+        });
+        if (resolvedRole !== 'admin') {
+          await supabase.auth.signOut();
+          setErrorMsg('You are not authorized for Admin Panel access.');
+          setIsLoading(false);
+          return;
+        }
+        notify('Welcome to Admin Panel!');
+        return;
+      }
+
       if (mode === 'register') {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email: userEmail,
           password: password.trim(),
+          options: {
+            data: {
+              full_name: fullName.trim(),
+            },
+          },
         });
 
         if (error) {
@@ -238,36 +227,64 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           setIsLoading(false);
           return;
         }
+
+        if (!data.session) {
+          notify('Verification email sent! Please confirm your email address, then log in.');
+          navigateTo('login', { role: selectedAuthRole });
+          setIsLoading(false);
+          return;
+        }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: userEmail,
           password: password.trim(),
         });
 
-        if (error) {
-          setErrorMsg(error.message);
+        if (error || !data.session) {
+          setErrorMsg(error?.message || 'Invalid login credentials.');
           setIsLoading(false);
           return;
         }
       }
 
-      loginAsRole(
-        selectedAuthRole,
-        fullName.trim() || undefined,
-        userEmail || undefined,
-        collegeName.trim() || undefined,
-        selectedAuthRole === 'student' ? usn.trim() || undefined : undefined
-      );
+      try {
+        const onboarding = await apiFetch<{
+          ok: boolean;
+          role: UserRole;
+          verificationStatus?: string;
+          membershipStatus?: string;
+          message?: string;
+        }>('/api/auth/complete-onboarding', {
+          method: 'POST',
+          body: JSON.stringify({
+            mode,
+            requestedRole: selectedAuthRole,
+            fullName: fullName.trim(),
+            collegeName: collegeName.trim(),
+            usn: usn.trim(),
+          }),
+        });
 
-      if (selectedAuthRole === 'college') {
-        navigateTo('dashboard', { role: 'college' });
-      } else {
-        // Redirect user to the Home page ("/")
-        navigateTo('home');
-        if (typeof window !== 'undefined') {
-          window.history.pushState({}, '', '/');
+        if (selectedAuthRole === 'college' && onboarding.verificationStatus === 'Pending') {
+          await supabase.auth.signOut();
+          notify(
+            onboarding.message ||
+              'Institution submitted for Admin approval. You can log in once approved.'
+          );
+          navigateTo('login', { role: 'college' });
+          setIsLoading(false);
+          return;
         }
+      } catch (onboardingErr) {
+        await supabase.auth.signOut();
+        throw onboardingErr;
       }
+
+      await bootstrapWorkspace({
+        redirectToDashboard: true,
+        preferredRole: selectedAuthRole,
+      });
+
       notify(
         selectedAuthRole === 'college'
           ? 'Welcome to the College Portal!'
@@ -284,25 +301,70 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     }
   };
 
-  const handleGoogleLogin = async () => {
+  const handleForgotPassword = async () => {
     setErrorMsg('');
+    if (!isSupabaseConfigured) {
+      setErrorMsg('Supabase is not configured.');
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Enter your registered email address first, then click Forgot Password.');
+      return;
+    }
     setIsLoading(true);
     try {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      if (error) {
+        setErrorMsg(error.message);
+      } else {
+        notify(`Password reset instructions sent to ${cleanEmail}.`);
+      }
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to send password reset instructions.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg('');
+    if (!isSupabaseConfigured) {
+      setErrorMsg(
+        'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.'
+      );
+      return;
+    }
+    setIsLoading(true);
+    try {
+      try {
+        sessionStorage.setItem(
+          'univexa_pending_oauth_role',
+          selectedAuthRole === 'admin' ? 'student' : selectedAuthRole
+        );
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: currentOrigin,
         },
       });
 
       if (error) {
         setErrorMsg(error.message);
+        setIsLoading(false);
       }
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'An unexpected error occurred during Google authentication.';
       setErrorMsg(message);
-    } finally {
       setIsLoading(false);
     }
   };
@@ -485,11 +547,17 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                     <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
+                      list="univexa-approved-colleges"
                       value={collegeName}
                       onChange={(e) => setCollegeName(e.target.value)}
                       placeholder="Enter college or institution name"
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                     />
+                    <datalist id="univexa-approved-colleges">
+                      {publicColleges.map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
               )}
@@ -566,10 +634,9 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                 </label>
                 <button
                   type="button"
-                  onClick={() =>
-                    notify('Password reset instructions sent to your institutional email.')
-                  }
-                  className="font-medium text-blue-600 hover:underline"
+                  onClick={handleForgotPassword}
+                  disabled={isLoading}
+                  className="font-medium text-blue-600 hover:underline disabled:opacity-60"
                 >
                   Forgot Password?
                 </button>

@@ -86,6 +86,7 @@ const STAFF_NAV: NavItem[] = [
 
 export const StaffDashboard: React.FC = () => {
   const {
+    currentUserId,
     staffProfile,
     registeredStudents,
     classStudents,
@@ -104,9 +105,9 @@ export const StaffDashboard: React.FC = () => {
   const staffCollege = staffProfile.college.trim();
   const staffCollegeNormalized = normalizeCollegeName(staffCollege);
   const staffDept = staffProfile.department.trim() || 'Academic Department';
-  const staffOwnerKey = `staff:${
-    staffProfile.email.trim().toLowerCase() || staffDisplayName.toLowerCase()
-  }`;
+  const staffOwnerKey =
+    currentUserId ||
+    `staff:${staffProfile.email.trim().toLowerCase() || staffDisplayName.toLowerCase()}`;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSection, setSelectedSection] = useState<string>('All');
