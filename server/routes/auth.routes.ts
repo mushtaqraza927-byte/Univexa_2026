@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.ts';
@@ -9,6 +10,12 @@ import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
 import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
+
+const safeSecretEquals = (a: string, b: string): boolean => {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+};
 
 const onboardingSchema = z.object({
   mode: z.enum(['login', 'register', 'oauth']).default('login'),
@@ -47,7 +54,7 @@ router.get(
 /**
  * Server-side Admin Bootstrap:
  * Ensures the platform Super Admin account configured via ADMIN_BOOTSTRAP_EMAIL & ADMIN_BOOTSTRAP_PASSWORD
- * exists in Supabase Auth and has `profiles.role = 'admin'`. Never hardcoded in frontend or source.
+ * exists in Supabase Auth, stays synced with the configured secret credentials, and has `profiles.role = 'admin'`.
  */
 router.post(
   '/admin-bootstrap',
@@ -64,18 +71,43 @@ router.post(
     }
 
     const { email, password } = req.body as z.infer<typeof adminBootstrapSchema>;
-    if (email.toLowerCase() !== envEmail || password !== envPassword) {
+    if (!safeSecretEquals(email.toLowerCase(), envEmail) || !safeSecretEquals(password, envPassword)) {
       throw new ApiError(403, 'You are not authorized for Administrator access.');
     }
 
     const supabase = getSupabaseAdmin();
-    const { data: listData, error: listErr } = await supabase.auth.admin.listUsers({
-      page: 1,
-      perPage: 200,
-    });
-    if (listErr) throw new ApiError(500, 'Failed to query auth directory.');
 
-    let adminUser = listData.users.find((u) => (u.email || '').toLowerCase() === envEmail);
+    // Locate existing auth user via profiles first, then paginate auth directory if needed
+    let adminUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null = null;
+    const { data: existingProfile } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('email', envEmail)
+      .maybeSingle();
+
+    if (existingProfile?.id) {
+      const { data: userById } = await supabase.auth.admin.getUserById(existingProfile.id);
+      if (userById?.user) {
+        adminUser = userById.user;
+      }
+    }
+
+    if (!adminUser) {
+      for (let page = 1; page <= 10; page++) {
+        const { data: listData, error: listErr } = await supabase.auth.admin.listUsers({
+          page,
+          perPage: 200,
+        });
+        if (listErr) throw new ApiError(500, 'Failed to query auth directory.');
+        const match = listData.users.find((u) => (u.email || '').toLowerCase() === envEmail);
+        if (match) {
+          adminUser = match;
+          break;
+        }
+        if (listData.users.length < 200) break;
+      }
+    }
+
     if (!adminUser) {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
         email: envEmail,
@@ -87,15 +119,36 @@ router.post(
         throw new ApiError(500, createErr?.message || 'Failed to provision Admin auth user.');
       }
       adminUser = created.user;
+    } else {
+      const { data: updated, error: updateErr } = await supabase.auth.admin.updateUserById(adminUser.id, {
+        password: envPassword,
+        email_confirm: true,
+        user_metadata: {
+          ...(adminUser.user_metadata ?? {}),
+          full_name: 'Platform Super Admin',
+        },
+      });
+      if (updateErr) {
+        throw new ApiError(500, updateErr.message || 'Failed to sync Admin auth credentials.');
+      }
+      if (updated?.user) {
+        adminUser = updated.user;
+      }
     }
 
-    await supabase.from('profiles').upsert({
-      id: adminUser.id,
-      full_name: 'Platform Super Admin',
-      email: envEmail,
-      role: 'admin',
-      account_status: 'Active',
-    });
+    const { error: upsertErr } = await supabase.from('profiles').upsert(
+      {
+        id: adminUser.id,
+        full_name: 'Platform Super Admin',
+        email: envEmail,
+        role: 'admin',
+        account_status: 'Active',
+      },
+      { onConflict: 'id' }
+    );
+    if (upsertErr) {
+      throw new ApiError(500, upsertErr.message || 'Failed to update Admin profile role.');
+    }
 
     await logAuditEvent({
       actorId: adminUser.id,

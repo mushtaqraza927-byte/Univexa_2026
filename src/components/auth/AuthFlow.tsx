@@ -207,11 +207,32 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           return;
         }
 
-        const resolvedRole = await bootstrapWorkspace({
+        let resolvedRole = await bootstrapWorkspace({
           redirectToDashboard: true,
           preferredRole: 'admin',
           accessToken: signInRes.data.session.access_token,
         });
+
+        if (resolvedRole !== 'admin') {
+          try {
+            await apiFetch('/api/auth/admin-bootstrap', {
+              method: 'POST',
+              skipAuth: true,
+              body: JSON.stringify({
+                email: cleanEmail,
+                password: password.trim(),
+              }),
+            });
+            resolvedRole = await bootstrapWorkspace({
+              redirectToDashboard: true,
+              preferredRole: 'admin',
+              accessToken: signInRes.data.session.access_token,
+            });
+          } catch {
+            // Fall through to unauthorized handling below
+          }
+        }
+
         if (resolvedRole !== 'admin') {
           setSuppressSignOutRedirect(true);
           await supabase.auth.signOut();
