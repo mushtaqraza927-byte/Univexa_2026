@@ -192,8 +192,10 @@ interface AppContextValue extends WorkspaceState {
   bootstrapWorkspace: (options?: {
     redirectToDashboard?: boolean;
     preferredRole?: UserRole;
+    accessToken?: string;
   }) => Promise<UserRole | null>;
   setManualAuthInFlight: (inFlight: boolean) => void;
+  setSuppressSignOutRedirect: (suppress: boolean) => void;
   refreshPublicDirectory: () => Promise<void>;
   loginAsRole: (
     role: UserRole,
@@ -354,7 +356,7 @@ interface AppContextValue extends WorkspaceState {
     externalUrl?: string;
     riskLevel: 'High' | 'Medium';
     reportedBy?: string;
-  }) => void;
+  }) => Promise<boolean>;
   reviewSuspiciousOpportunity: (id: string, status: 'Verified Safe' | 'Taken Down') => void;
   updatePlatformSettings: (updates: Partial<PlatformSettings>) => void;
   markNotificationRead: (id: string) => void;
@@ -390,10 +392,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const pendingAuthTargetRef = useRef(pendingAuthTarget);
   pendingAuthTargetRef.current = pendingAuthTarget;
   const manualAuthInFlightRef = useRef(false);
-  const oauthProcessingRef = useRef(false);
+  const suppressSignOutRedirectRef = useRef(false);
+  const oauthPromiseRef = useRef<Promise<void> | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
+  currentUserIdRef.current = currentUserId;
 
   const setManualAuthInFlight = useCallback((inFlight: boolean) => {
     manualAuthInFlightRef.current = inFlight;
+  }, []);
+
+  const setSuppressSignOutRedirect = useCallback((suppress: boolean) => {
+    suppressSignOutRedirectRef.current = suppress;
   }, []);
 
   const notify = useCallback((text: string) => {
@@ -433,10 +442,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const bootstrapWorkspace = useCallback(
-    async (options?: { redirectToDashboard?: boolean; preferredRole?: UserRole }): Promise<UserRole | null> => {
+    async (options?: {
+      redirectToDashboard?: boolean;
+      preferredRole?: UserRole;
+      accessToken?: string;
+    }): Promise<UserRole | null> => {
       try {
-        const data = await apiFetch<BootstrapResponse>('/api/auth/bootstrap');
-        const userRole = data.user?.role ?? options?.preferredRole ?? 'student';
+        const data = await apiFetch<BootstrapResponse>('/api/auth/bootstrap', {
+          accessToken: options?.accessToken,
+        });
+        const rawRole = (data.user?.role ?? options?.preferredRole ?? 'student')
+          .toString()
+          .toLowerCase();
+        const userRole: UserRole =
+          rawRole === 'college' || rawRole === 'staff' || rawRole === 'admin'
+            ? rawRole
+            : 'student';
         const userId = data.user?.id ?? null;
 
         setCurrentUserId(userId);
@@ -540,73 +561,107 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return null;
     };
 
-    const completeOAuthAndRedirect = async (
-      session: { user: { user_metadata?: Record<string, unknown> } },
+    const completeOAuthAndRedirect = (
+      session: {
+        access_token?: string;
+        user: { id?: string; user_metadata?: Record<string, unknown> };
+      },
       isOAuthUrlCallback: boolean
-    ) => {
-      if (oauthProcessingRef.current || cancelled) return;
-      oauthProcessingRef.current = true;
+    ): Promise<void> => {
+      if (cancelled) return Promise.resolve();
+      if (oauthPromiseRef.current) return oauthPromiseRef.current;
 
-      try {
-        const pendingRole = readAndClearPendingOAuthRole();
-        const shouldOnboard = Boolean(pendingRole) || isOAuthUrlCallback;
+      const task = (async () => {
+        try {
+          const pendingRole = readAndClearPendingOAuthRole();
+          const shouldOnboard = Boolean(pendingRole) || isOAuthUrlCallback;
 
-        let resolvedPreferredRole: UserRole | undefined =
-          pendingRole && pendingRole !== 'auto' ? (pendingRole as UserRole) : undefined;
+          let resolvedPreferredRole: UserRole | undefined =
+            pendingRole && pendingRole !== 'auto' ? (pendingRole as UserRole) : undefined;
 
-        if (shouldOnboard) {
-          try {
-            const onboarding = await apiFetch<{
-              ok: boolean;
-              role?: UserRole;
-              verificationStatus?: string;
-              message?: string;
-            }>('/api/auth/complete-onboarding', {
-              method: 'POST',
-              body: JSON.stringify({
-                mode: 'oauth',
-                requestedRole: pendingRole || 'auto',
-                fullName:
-                  (session.user.user_metadata?.full_name as string | undefined) ||
-                  (session.user.user_metadata?.name as string | undefined) ||
-                  '',
-              }),
+          if (shouldOnboard) {
+            try {
+              const onboarding = await apiFetch<{
+                ok: boolean;
+                role?: UserRole;
+                verificationStatus?: string;
+                message?: string;
+              }>('/api/auth/complete-onboarding', {
+                method: 'POST',
+                accessToken: session.access_token,
+                body: JSON.stringify({
+                  mode: 'oauth',
+                  requestedRole: pendingRole || 'auto',
+                  fullName:
+                    (session.user.user_metadata?.full_name as string | undefined) ||
+                    (session.user.user_metadata?.name as string | undefined) ||
+                    '',
+                }),
+              });
+              if (onboarding.role) {
+                resolvedPreferredRole = onboarding.role;
+              }
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Account authorization pending.';
+              notify(msg);
+              suppressSignOutRedirectRef.current = true;
+              await supabase.auth.signOut().catch(() => {});
+              if (!cancelled) {
+                setPage('login');
+              }
+              return;
+            }
+          }
+
+          if (isOAuthUrlCallback && typeof window !== 'undefined' && window.history?.replaceState) {
+            try {
+              window.history.replaceState({}, '', window.location.pathname || '/');
+            } catch {
+              // Ignore history restrictions
+            }
+          }
+
+          if (!cancelled) {
+            await bootstrapWorkspace({
+              redirectToDashboard: true,
+              preferredRole: resolvedPreferredRole,
+              accessToken: session.access_token,
             });
-            if (onboarding.role) {
-              resolvedPreferredRole = onboarding.role;
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Account authorization pending.';
-            notify(msg);
-            await supabase.auth.signOut().catch(() => {});
-            if (!cancelled) {
-              setPage('login');
-            }
-            return;
           }
+        } finally {
+          oauthPromiseRef.current = null;
         }
+      })();
 
-        if (isOAuthUrlCallback && typeof window !== 'undefined' && window.history?.replaceState) {
-          try {
-            window.history.replaceState({}, '', window.location.pathname || '/');
-          } catch {
-            // Ignore history restrictions
-          }
-        }
-
-        if (!cancelled) {
-          await bootstrapWorkspace({
-            redirectToDashboard: true,
-            preferredRole: resolvedPreferredRole,
-          });
-        }
-      } finally {
-        oauthProcessingRef.current = false;
-      }
+      oauthPromiseRef.current = task;
+      return task;
     };
 
     const hydrateFromSession = async () => {
       try {
+        if (typeof window !== 'undefined') {
+          const searchParams = new URLSearchParams(window.location.search);
+          const hashParams = new URLSearchParams(
+            window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
+          );
+          const oauthErrDesc =
+            searchParams.get('error_description') ||
+            hashParams.get('error_description') ||
+            searchParams.get('error') ||
+            hashParams.get('error');
+          if (oauthErrDesc) {
+            notify(oauthErrDesc.replace(/\+/g, ' '));
+            try {
+              window.history.replaceState({}, '', window.location.pathname || '/');
+            } catch {
+              // Ignore history restrictions
+            }
+            setPage('login-select');
+            setAuthInitializing(false);
+            return;
+          }
+        }
+
         const hasOAuthUrlParams =
           typeof window !== 'undefined' &&
           (window.location.hash.includes('access_token') ||
@@ -615,7 +670,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const { data } = await supabase.auth.getSession();
         const session = data.session;
         if (!session || cancelled) {
-          setAuthInitializing(false);
+          if (oauthPromiseRef.current) {
+            await oauthPromiseRef.current;
+          }
           return;
         }
 
@@ -629,19 +686,40 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        const shouldRedirectHome =
+          !manualAuthInFlightRef.current &&
+          !suppressSignOutRedirectRef.current &&
+          currentNavRef.current.page === 'dashboard';
+        suppressSignOutRedirectRef.current = false;
         setCurrentUserId(null);
         setActiveRole(null);
         setState(createEmptyState());
-        setPage('home');
         setActiveDashboardTabState('overview');
+        if (shouldRedirectHome) {
+          setPage('home');
+        }
       } else if (event === 'SIGNED_IN' && session && !manualAuthInFlightRef.current) {
+        const isSameUserOnDashboard =
+          Boolean(currentUserIdRef.current) &&
+          currentUserIdRef.current === session.user?.id &&
+          currentNavRef.current.page === 'dashboard';
+        if (isSameUserOnDashboard) {
+          void bootstrapWorkspace({
+            redirectToDashboard: false,
+            accessToken: session.access_token,
+          });
+          return;
+        }
         const hasOAuthUrlParams =
           typeof window !== 'undefined' &&
           (window.location.hash.includes('access_token') ||
             window.location.search.includes('code='));
         void completeOAuthAndRedirect(session, hasOAuthUrlParams);
-      } else if (event === 'TOKEN_REFRESHED') {
-        void bootstrapWorkspace();
+      } else if (event === 'TOKEN_REFRESHED' && session) {
+        void bootstrapWorkspace({
+          redirectToDashboard: false,
+          accessToken: session.access_token,
+        });
       }
     });
 
@@ -1990,26 +2068,26 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   };
 
-  const reportSuspiciousOpportunity = (report: {
+  const reportSuspiciousOpportunity = async (report: {
     title: string;
     source: string;
     flagReason: string;
     externalUrl?: string;
     riskLevel: 'High' | 'Medium';
     reportedBy?: string;
-  }) => {
-    void (async () => {
-      try {
-        await apiFetch('/api/public/suspicious-opportunities', {
-          method: 'POST',
-          body: JSON.stringify(report),
-        });
-        notify('Report sent to Admin for review.');
-        if (activeRole === 'admin') void bootstrapWorkspace();
-      } catch (err) {
-        notify(err instanceof Error ? err.message : 'Failed to send report.');
-      }
-    })();
+  }): Promise<boolean> => {
+    try {
+      await apiFetch('/api/public/suspicious-opportunities', {
+        method: 'POST',
+        body: JSON.stringify(report),
+      });
+      notify('Report sent to Admin for review.');
+      if (activeRole === 'admin') void bootstrapWorkspace();
+      return true;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to send report.');
+      return false;
+    }
   };
 
   const reviewSuspiciousOpportunity = (id: string, status: 'Verified Safe' | 'Taken Down') => {
@@ -2096,6 +2174,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setActiveDashboardTab,
         bootstrapWorkspace,
         setManualAuthInFlight,
+        setSuppressSignOutRedirect,
         refreshPublicDirectory,
         loginAsRole,
         logout,

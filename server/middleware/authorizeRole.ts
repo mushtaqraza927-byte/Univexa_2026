@@ -1,5 +1,5 @@
-import { NextFunction, Response } from 'express';
-import { ApiError, AuthenticatedRequest, UserRole } from '../types/api';
+import type { NextFunction, Response } from 'express';
+import { ApiError, type AuthenticatedRequest, type UserRole } from '../types/api.ts';
 
 export const authorizeRole = (...allowedRoles: UserRole[]) => {
   return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {

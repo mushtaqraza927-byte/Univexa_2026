@@ -22,13 +22,16 @@ import { UserRole } from '../../types/univexa';
 import { DynamicEcosystemLogo, UnivexaLogo } from '../common/BrandMark';
 
 export const HomePage: React.FC = () => {
-  const { activeRole, navigateTo, notify, reportSuspiciousOpportunity } = useAppState();
+  const { activeRole, logout, navigateTo, notify, platformSettings, reportSuspiciousOpportunity } =
+    useAppState();
   const [contactOpen, setContactOpen] = useState(false);
   const [contactSent, setContactSent] = useState(false);
   const [contactSubmitting, setContactSubmitting] = useState(false);
   const [contactError, setContactError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSent, setReportSent] = useState(false);
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportError, setReportError] = useState('');
   const [authPromptFeature, setAuthPromptFeature] = useState<'community' | 'career' | null>(null);
   const [contactForm, setContactForm] = useState({
     name: '',
@@ -77,20 +80,30 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const handleReportSubmit = (e: React.FormEvent) => {
+  const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setReportError('');
     if (!reportForm.title.trim() || !reportForm.flagReason.trim()) {
       return;
     }
-    reportSuspiciousOpportunity({
-      title: reportForm.title,
-      source: reportForm.source,
-      externalUrl: reportForm.externalUrl,
-      riskLevel: reportForm.riskLevel,
-      reportedBy: reportForm.reportedBy,
-      flagReason: reportForm.flagReason,
-    });
-    setReportSent(true);
+    setReportSubmitting(true);
+    try {
+      const ok = await reportSuspiciousOpportunity({
+        title: reportForm.title,
+        source: reportForm.source,
+        externalUrl: reportForm.externalUrl,
+        riskLevel: reportForm.riskLevel,
+        reportedBy: reportForm.reportedBy,
+        flagReason: reportForm.flagReason,
+      });
+      if (ok) {
+        setReportSent(true);
+      } else {
+        setReportError('Unable to submit report right now. Please check your details and try again.');
+      }
+    } finally {
+      setReportSubmitting(false);
+    }
   };
 
   const rolePortals: {
@@ -137,7 +150,12 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-hidden">
-      {/* Header — Top-left Univexa logo + tagline below, Top-right Login & Register */}
+      {platformSettings.maintenanceBanner.trim() && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs font-medium text-amber-900">
+          {platformSettings.maintenanceBanner}
+        </div>
+      )}
+      {/* Header — Top-left Univexa logo + tagline below, Top-right Login & Register (or Dashboard & Logout when signed in) */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 sm:gap-6 lg:gap-8 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3.5">
           <div className="shrink-0 min-w-0">
@@ -178,20 +196,41 @@ export const HomePage: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('login-select')}
-              className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-            >
-              Login
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('register', { role: 'student' })}
-              className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Register
-            </button>
+            {activeRole ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('dashboard', { role: activeRole, tab: 'overview' })}
+                  className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Open Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('login-select')}
+                  className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('register', { role: 'student' })}
+                  className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Register
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -340,20 +379,32 @@ export const HomePage: React.FC = () => {
                   </div>
 
                   <div className="mt-5 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('login', { role })}
-                      className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('register', { role })}
-                      className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
-                    >
-                      Register
-                    </button>
+                    {activeRole === role ? (
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('dashboard', { role, tab: 'overview' })}
+                        className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Open {title}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('login', { role })}
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                        >
+                          Sign In
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('register', { role })}
+                          className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+                        >
+                          Register
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -784,13 +835,18 @@ export const HomePage: React.FC = () => {
                   />
                 </div>
 
+                {reportError && (
+                  <p className="text-xs font-medium text-rose-600">{reportError}</p>
+                )}
+
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2">
                   <span className="text-xs text-slate-500 text-center sm:text-left">Sent directly to Admin Console</span>
                   <button
                     type="submit"
-                    className="w-full sm:w-auto rounded-lg bg-rose-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                    disabled={reportSubmitting}
+                    className="w-full sm:w-auto rounded-lg bg-rose-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                   >
-                    Send Report to Admin
+                    {reportSubmitting ? 'Sending...' : 'Send Report to Admin'}
                   </button>
                 </div>
               </form>

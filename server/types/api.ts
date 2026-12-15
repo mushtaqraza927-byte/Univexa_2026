@@ -1,4 +1,4 @@
-import { Request } from 'express';
+import type { Request } from 'express';
 
 export type UserRole = 'student' | 'college' | 'staff' | 'admin';
 export type AccountStatus = 'Active' | 'Suspended' | 'Pending';

@@ -1,6 +1,6 @@
-import { NextFunction, Request, Response } from 'express';
-import { ZodSchema } from 'zod';
-import { ApiError } from '../types/api';
+import type { NextFunction, Request, Response } from 'express';
+import type { ZodSchema } from 'zod';
+import { ApiError } from '../types/api.ts';
 
 export const validateBody = <T>(schema: ZodSchema<T>) => {
   return (req: Request, _res: Response, next: NextFunction) => {

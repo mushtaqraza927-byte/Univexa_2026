@@ -21,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
+import { apiFetch } from '../../lib/apiClient';
 import { CommunityGroup, CommunityPost } from '../../types/univexa';
 
 interface CommunityViewProps {
@@ -85,14 +86,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
 
-  const [communityModalMode, setCommunityModalMode] = useState<'create' | 'add-other' | null>(null);
+  const [communityModalMode, setCommunityModalMode] = useState<'create' | null>(null);
+  const [publicCommunityPosts, setPublicCommunityPosts] = useState<CommunityPost[]>([]);
+  const [publicCommunities, setPublicCommunities] = useState<CommunityGroup[]>([]);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [groupForm, setGroupForm] = useState({
     name: '',
     category: 'Technical',
     description: '',
-    otherOwnerEmail: '',
-    otherOwnerName: '',
   });
+
+  useEffect(() => {
+    if (activeRole || communityPosts.length > 0 || communities.length > 0) return;
+    let cancelled = false;
+    apiFetch<{ communities?: CommunityGroup[]; communityPosts?: CommunityPost[] }>(
+      '/api/public/community',
+      { skipAuth: true }
+    )
+      .then((res) => {
+        if (cancelled) return;
+        if (Array.isArray(res.communities)) setPublicCommunities(res.communities);
+        if (Array.isArray(res.communityPosts)) setPublicCommunityPosts(res.communityPosts);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRole, communityPosts.length, communities.length]);
+
+  const effectivePosts = activeRole ? communityPosts : communityPosts.length > 0 ? communityPosts : publicCommunityPosts;
+  const effectiveCommunities = activeRole ? communities : communities.length > 0 ? communities : publicCommunities;
 
   const loggedInEmail =
     (activeRole === 'student'
@@ -162,8 +185,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const selectedCommunity = useMemo(
-    () => communities.find((c) => c.id === selectedCommunityId) ?? null,
-    [communities, selectedCommunityId]
+    () => effectiveCommunities.find((c) => c.id === selectedCommunityId) ?? null,
+    [effectiveCommunities, selectedCommunityId]
   );
 
   const matchesPostQuery = (p: CommunityPost, rawQuery: string) => {
@@ -189,7 +212,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
 
   const visiblePosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return communityPosts.filter((p) => {
+    return effectivePosts.filter((p) => {
       if (selectedCommunity) {
         if (p.communityId !== selectedCommunity.id) return false;
       } else if (!q) {
@@ -201,12 +224,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
 
       return matchesPostQuery(p, q);
     });
-  }, [communityPosts, selectedCommunity, filter, searchQuery]);
+  }, [effectivePosts, selectedCommunity, filter, searchQuery]);
 
   const filteredCommunities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return communities;
-    return communities.filter(
+    if (!q) return effectiveCommunities;
+    return effectiveCommunities.filter(
       (g) =>
         (g.name ?? '').toLowerCase().includes(q) ||
         (g.category ?? '').toLowerCase().includes(q) ||
@@ -214,10 +237,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
         (g.ownerEmail ?? '').toLowerCase().includes(q) ||
         (g.ownerName ?? '').toLowerCase().includes(q)
     );
-  }, [communities, searchQuery]);
+  }, [effectiveCommunities, searchQuery]);
+
+  const requireAuthAction = (actionLabel: string): boolean => {
+    if (activeRole) return true;
+    notify(`Please sign in to ${actionLabel}.`);
+    navigateTo('login-select');
+    return false;
+  };
 
   const handlePublishPost = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthAction('publish a post')) return;
     if (!problemText.trim()) return;
 
     if (selectedCommunity && !isMemberOf(selectedCommunity)) {
@@ -250,45 +281,31 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
 
   const handleCreateOrAddCommunity = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthAction('create a community')) return;
     if (!groupForm.name.trim()) return;
 
-    if (communityModalMode === 'create') {
-      createCommunityGroup({
-        name: groupForm.name.trim(),
-        category: groupForm.category.trim() || 'General',
-        description:
-          groupForm.description.trim() ||
-          'Intercollege discussion and peer problem-solving community.',
-        ownerKey: currentUserKey,
-        ownerEmail: loggedInEmail || 'Not provided',
-        ownerName: authorName,
-        joined: true,
-      });
-    } else if (communityModalMode === 'add-other') {
-      const otherEmail = groupForm.otherOwnerEmail.trim() || 'peer@college.edu.in';
-      createCommunityGroup({
-        name: groupForm.name.trim(),
-        category: groupForm.category.trim() || 'General',
-        description:
-          groupForm.description.trim() || 'Community created by another campus member.',
-        ownerKey: `other:${otherEmail.toLowerCase()}`,
-        ownerEmail: otherEmail,
-        ownerName: groupForm.otherOwnerName.trim() || 'Community Lead',
-        joined: false,
-      });
-    }
+    createCommunityGroup({
+      name: groupForm.name.trim(),
+      category: groupForm.category.trim() || 'General',
+      description:
+        groupForm.description.trim() ||
+        'Intercollege discussion and peer problem-solving community.',
+      ownerKey: currentUserKey,
+      ownerEmail: loggedInEmail || 'Not provided',
+      ownerName: authorName,
+      joined: true,
+    });
 
     setGroupForm({
       name: '',
       category: 'Technical',
       description: '',
-      otherOwnerEmail: '',
-      otherOwnerName: '',
     });
     setCommunityModalMode(null);
   };
 
   const handleAddComment = (postId: string) => {
+    if (!requireAuthAction('reply to posts')) return;
     if (selectedCommunity && !isMemberOf(selectedCommunity)) {
       notify(`Wait for creator acceptance in "${selectedCommunity.name}" to reply.`);
       return;
@@ -301,6 +318,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const handleLike = (postId: string) => {
+    if (!requireAuthAction('like posts')) return;
     if (selectedCommunity && !isMemberOf(selectedCommunity)) {
       notify(`Join "${selectedCommunity.name}" to like posts.`);
       return;
@@ -309,6 +327,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   };
 
   const handleShare = (postId: string) => {
+    if (!requireAuthAction('share posts')) return;
     if (selectedCommunity && !isMemberOf(selectedCommunity)) {
       notify(`Join "${selectedCommunity.name}" to share posts.`);
       return;
@@ -376,6 +395,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 <div ref={searchBoxRef} className="relative flex-1 sm:w-64">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
+                    ref={searchInputRef}
                     type="text"
                     value={searchQuery}
                     onFocus={() => setSearchFocused(true)}
@@ -463,7 +483,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 </div>
                 <button
                   type="button"
-                  onClick={() => setComposerOpen((v) => !v)}
+                  onClick={() => {
+                    if (!requireAuthAction('create a post')) return;
+                    setComposerOpen((v) => !v);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -927,9 +950,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    setCommunityModalMode((m) => (m === 'create' ? null : 'create'))
-                  }
+                  onClick={() => {
+                    if (!requireAuthAction('create a community')) return;
+                    setCommunityModalMode((m) => (m === 'create' ? null : 'create'));
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -937,18 +961,20 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setCommunityModalMode((m) => (m === 'add-other' ? null : 'add-other'))
-                  }
+                  onClick={() => {
+                    setSelectedCommunityId(null);
+                    setSearchFocused(true);
+                    searchInputRef.current?.focus();
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Add Other
+                  <Search className="h-3.5 w-3.5" />
+                  Find
                 </button>
               </div>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Click any community to view all its posts, join or leave, or create your own circle.
+              Click any community to view all its posts, request to join, or create your own circle.
             </p>
 
             {communityModalMode && (
@@ -956,11 +982,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                 onSubmit={handleCreateOrAddCommunity}
                 className="mt-4 rounded-lg border border-blue-200 bg-slate-50 p-3.5 space-y-2.5"
               >
-                <p className="text-xs font-bold text-slate-900">
-                  {communityModalMode === 'create'
-                    ? 'Create Your Community'
-                    : "Add Another User's Community"}
-                </p>
+                <p className="text-xs font-bold text-slate-900">Create Your Community</p>
                 <input
                   type="text"
                   required
@@ -969,29 +991,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                   placeholder="Community name"
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                 />
-                {communityModalMode === 'add-other' && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={groupForm.otherOwnerName}
-                      onChange={(e) =>
-                        setGroupForm((p) => ({ ...p, otherOwnerName: e.target.value }))
-                      }
-                      placeholder="Creator name"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
-                    />
-                    <input
-                      type="email"
-                      required
-                      value={groupForm.otherOwnerEmail}
-                      onChange={(e) =>
-                        setGroupForm((p) => ({ ...p, otherOwnerEmail: e.target.value }))
-                      }
-                      placeholder="Creator email"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
-                    />
-                  </div>
-                )}
                 <input
                   type="text"
                   value={groupForm.category}
@@ -1018,18 +1017,18 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                     type="submit"
                     className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
                   >
-                    {communityModalMode === 'create' ? 'Create' : 'Add'}
+                    Create
                   </button>
                 </div>
               </form>
             )}
 
             <div className="mt-4 divide-y divide-slate-100">
-              {communities.length === 0 ? (
+              {effectiveCommunities.length === 0 ? (
                 <div className="py-6 text-center">
                   <p className="text-xs font-medium text-slate-700">No communities added yet.</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Create your own community or add another user&apos;s community to join.
+                    Create your own community or browse circles created by peers.
                   </p>
                 </div>
               ) : filteredCommunities.length === 0 ? (
@@ -1048,7 +1047,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                   const pendingRequests = requests.filter((r) => r.status === 'Pending');
                   const showRequestsDrawer =
                     isCreator && (expandedRequests[group.id] ?? pendingRequests.length > 0);
-                  const postCount = communityPosts.filter((p) => p.communityId === group.id).length;
+                  const postCount = effectivePosts.filter((p) => p.communityId === group.id).length;
 
                   return (
                     <div

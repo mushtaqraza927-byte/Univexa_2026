@@ -1,6 +1,6 @@
-import { NextFunction, Response } from 'express';
-import { ApiError, AuthenticatedRequest, AuthenticatedUser, UserRole } from '../types/api';
-import { getSupabaseAdmin } from '../utils/supabaseAdmin';
+import type { NextFunction, Response } from 'express';
+import { ApiError, type AuthenticatedRequest, type AuthenticatedUser, type UserRole } from '../types/api.ts';
+import { getSupabaseAdmin } from '../utils/supabaseAdmin.ts';
 
 const extractBearerToken = (req: AuthenticatedRequest): string | null => {
   const header = req.headers.authorization;

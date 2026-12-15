@@ -1,12 +1,12 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { Router, Request, Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { authenticate, optionalAuthenticate } from '../middleware/authenticate';
-import { asyncHandler } from '../middleware/errorHandler';
-import { aiRateLimiter } from '../middleware/rateLimiter';
-import { validateBody } from '../middleware/validateRequest';
-import { AuthenticatedRequest } from '../types/api';
-import { getSupabaseAdmin, isSupabaseServerConfigured } from '../utils/supabaseAdmin';
+import { authenticate, optionalAuthenticate } from '../middleware/authenticate.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { aiRateLimiter } from '../middleware/rateLimiter.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import type { AuthenticatedRequest } from '../types/api.ts';
+import { getSupabaseAdmin, isSupabaseServerConfigured } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 

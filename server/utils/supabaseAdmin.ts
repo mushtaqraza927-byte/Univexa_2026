@@ -1,5 +1,5 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { ApiError } from '../types/api';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { ApiError } from '../types/api.ts';
 
 let cachedAdminClient: SupabaseClient | null = null;
 

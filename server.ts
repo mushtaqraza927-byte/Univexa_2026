@@ -5,21 +5,21 @@ import fs from 'fs';
 import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { errorHandler } from './server/middleware/errorHandler';
-import { apiRateLimiter } from './server/middleware/rateLimiter';
-import adminRoutes from './server/routes/admin.routes';
-import authRoutes from './server/routes/auth.routes';
-import careerRoutes from './server/routes/career.routes';
-import collegeRoutes from './server/routes/college.routes';
-import communityRoutes from './server/routes/community.routes';
-import eventsRoutes from './server/routes/events.routes';
-import materialsRoutes from './server/routes/materials.routes';
-import notificationsRoutes from './server/routes/notifications.routes';
-import placementsRoutes from './server/routes/placements.routes';
-import projectsRoutes from './server/routes/projects.routes';
-import publicRoutes from './server/routes/public.routes';
-import staffRoutes from './server/routes/staff.routes';
-import studentRoutes from './server/routes/student.routes';
+import { errorHandler } from './server/middleware/errorHandler.ts';
+import { apiRateLimiter } from './server/middleware/rateLimiter.ts';
+import adminRoutes from './server/routes/admin.routes.ts';
+import authRoutes from './server/routes/auth.routes.ts';
+import careerRoutes from './server/routes/career.routes.ts';
+import collegeRoutes from './server/routes/college.routes.ts';
+import communityRoutes from './server/routes/community.routes.ts';
+import eventsRoutes from './server/routes/events.routes.ts';
+import materialsRoutes from './server/routes/materials.routes.ts';
+import notificationsRoutes from './server/routes/notifications.routes.ts';
+import placementsRoutes from './server/routes/placements.routes.ts';
+import projectsRoutes from './server/routes/projects.routes.ts';
+import publicRoutes from './server/routes/public.routes.ts';
+import staffRoutes from './server/routes/staff.routes.ts';
+import studentRoutes from './server/routes/student.routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,8 +74,8 @@ async function startServer() {
   app.use('/api/projects', projectsRoutes);
   app.use('/api/events', eventsRoutes);
   app.use('/api/placements', placementsRoutes);
-  app.use('/api', notificationsRoutes);
   app.use('/api', careerRoutes);
+  app.use('/api', notificationsRoutes);
 
   // JSON 404 for unknown API paths
   app.use('/api/*', (_req, res) => {

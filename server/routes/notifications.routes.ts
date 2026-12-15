@@ -1,14 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../middleware/authenticate';
-import { authorizeRole } from '../middleware/authorizeRole';
-import { asyncHandler } from '../middleware/errorHandler';
-import { validateBody } from '../middleware/validateRequest';
-import { ApiError, AuthenticatedRequest } from '../types/api';
-import { formatShortDate, getSupabaseAdmin, normalizeCollegeName } from '../utils/supabaseAdmin';
+import { authenticate } from '../middleware/authenticate.ts';
+import { authorizeRole } from '../middleware/authorizeRole.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { formatShortDate, getSupabaseAdmin, normalizeCollegeName } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
-router.use(authenticate);
 
 const createAnnouncementSchema = z.object({
   title: z.string().trim().min(2).max(200),
@@ -20,6 +19,7 @@ const createAnnouncementSchema = z.object({
 
 router.patch(
   '/notifications/:id/read',
+  authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
     const { id } = req.params;
@@ -36,6 +36,7 @@ router.patch(
 
 router.post(
   '/notifications/mark-all-read',
+  authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
     await supabase
@@ -50,6 +51,7 @@ router.post(
 
 router.delete(
   '/notifications',
+  authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
     await supabase.from('notifications').delete().eq('user_id', req.user!.id);
@@ -59,6 +61,7 @@ router.delete(
 
 router.get(
   '/announcements',
+  authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
     const user = req.user!;
@@ -94,6 +97,7 @@ router.get(
 
 router.post(
   '/announcements',
+  authenticate,
   authorizeRole('college', 'staff', 'admin'),
   validateBody(createAnnouncementSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {

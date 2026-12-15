@@ -12,9 +12,9 @@ export const getAccessToken = async (): Promise<string | null> => {
 
 export async function apiFetch<T = unknown>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {}
+  options: RequestInit & { skipAuth?: boolean; accessToken?: string } = {}
 ): Promise<T> {
-  const { skipAuth, headers, ...rest } = options;
+  const { skipAuth, accessToken, headers, ...rest } = options;
   const mergedHeaders = new Headers(headers);
 
   if (!mergedHeaders.has('Content-Type') && !(rest.body instanceof FormData)) {
@@ -22,7 +22,7 @@ export async function apiFetch<T = unknown>(
   }
 
   if (!skipAuth) {
-    const token = await getAccessToken();
+    const token = accessToken || (await getAccessToken());
     if (token) {
       mergedHeaders.set('Authorization', `Bearer ${token}`);
     }

@@ -14,26 +14,47 @@ import { HomePage } from './components/home/HomePage';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 
 const ExplorerHeader: React.FC = () => {
-  const { navigateTo } = useAppState();
+  const { activeRole, logout, navigateTo } = useAppState();
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 sm:gap-6 px-3 sm:px-6 py-2.5 sm:py-3.5">
         <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigateTo('login-select')}
-            className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            Login
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('register', { role: 'student' })}
-            className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
-          >
-            Register
-          </button>
+          {activeRole ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navigateTo('dashboard', { role: activeRole, tab: 'overview' })}
+                className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+              >
+                Open Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => navigateTo('login-select')}
+                className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('register', { role: 'student' })}
+                className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+              >
+                Register
+              </button>
+            </>
+          )}
         </div>
       </div>
     </header>
@@ -70,7 +91,20 @@ const ToastStack: React.FC = () => {
 };
 
 const UnivexaRouter: React.FC = () => {
-  const { page, activeRole } = useAppState();
+  const { page, activeRole, authInitializing } = useAppState();
+
+  if (authInitializing) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 text-center">
+        <UnivexaLogo showTagline />
+        <div className="mt-6 flex items-center gap-2.5 text-sm font-medium text-slate-600">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+          <span>Loading your workspace...</span>
+        </div>
+        <ToastStack />
+      </div>
+    );
+  }
 
   return (
     <>

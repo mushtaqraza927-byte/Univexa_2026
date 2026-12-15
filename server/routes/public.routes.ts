@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { optionalAuthenticate } from '../middleware/authenticate';
-import { asyncHandler } from '../middleware/errorHandler';
-import { validateBody } from '../middleware/validateRequest';
-import { AuthenticatedRequest } from '../types/api';
-import { getSupabaseAdmin, isSupabaseServerConfigured, logAuditEvent, normalizeSafeExternalUrl } from '../utils/supabaseAdmin';
+import { optionalAuthenticate } from '../middleware/authenticate.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import type { AuthenticatedRequest } from '../types/api.ts';
+import {
+  formatShortDate,
+  formatShortTime,
+  getSupabaseAdmin,
+  isSupabaseServerConfigured,
+  logAuditEvent,
+  normalizeSafeExternalUrl,
+} from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 
@@ -87,6 +94,89 @@ router.get(
     res.json({
       maintenanceBanner: data?.maintenance_banner ?? '',
       maxUploadSizeMb: data?.max_upload_size_mb ?? 25,
+    });
+  })
+);
+
+router.get(
+  '/community',
+  asyncHandler(async (_req, res) => {
+    if (!isSupabaseServerConfigured()) {
+      res.json({ communities: [], communityPosts: [] });
+      return;
+    }
+    const supabase = getSupabaseAdmin();
+    const [groupsRes, postsRes, commentsRes, likesRes] = await Promise.all([
+      supabase
+        .from('community_groups')
+        .select('id, name, category, description, members_count, owner_name')
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabase
+        .from('community_posts')
+        .select(
+          'id, author_name, college_name, category, community_id, community_name, content, tags, image_url, shares_count, created_at'
+        )
+        .is('community_id', null)
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabase
+        .from('community_comments')
+        .select('id, post_id, author_name, college_name, body, created_at')
+        .order('created_at', { ascending: true }),
+      supabase.from('community_post_likes').select('post_id'),
+    ]);
+
+    const commentsByPost = new Map<
+      string,
+      Array<{ id: string; author: string; college: string; text: string; createdAt: string }>
+    >();
+    for (const c of commentsRes.data ?? []) {
+      const list = commentsByPost.get(c.post_id) ?? [];
+      list.push({
+        id: c.id,
+        author: c.author_name,
+        college: c.college_name || 'Campus Network',
+        text: c.body,
+        createdAt: formatShortTime(c.created_at),
+      });
+      commentsByPost.set(c.post_id, list);
+    }
+
+    const likeCounts = new Map<string, number>();
+    for (const l of likesRes.data ?? []) {
+      likeCounts.set(l.post_id, (likeCounts.get(l.post_id) ?? 0) + 1);
+    }
+
+    res.json({
+      communities: (groupsRes.data ?? []).map((g) => ({
+        id: g.id,
+        name: g.name,
+        membersCount: g.members_count ?? 1,
+        category: g.category || 'General',
+        description: g.description || '',
+        joined: false,
+        memberKeys: [],
+        joinRequests: [],
+        ownerName: g.owner_name || '',
+      })),
+      communityPosts: (postsRes.data ?? []).map((p) => ({
+        id: p.id,
+        author: p.author_name,
+        authorEmail: '',
+        college: p.college_name || 'Campus Network',
+        category: p.category,
+        communityId: p.community_id ?? undefined,
+        communityName: p.community_name ?? undefined,
+        content: p.content,
+        tags: p.tags ?? [],
+        imageUrl: p.image_url ?? undefined,
+        likes: likeCounts.get(p.id) ?? 0,
+        likedByMe: false,
+        shares: p.shares_count ?? 0,
+        comments: commentsByPost.get(p.id) ?? [],
+        createdAt: formatShortDate(p.created_at),
+      })),
     });
   })
 );

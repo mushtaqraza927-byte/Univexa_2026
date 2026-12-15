@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../middleware/authenticate';
-import { asyncHandler } from '../middleware/errorHandler';
-import { validateBody } from '../middleware/validateRequest';
-import { ApiError, AuthenticatedRequest } from '../types/api';
-import { createUserNotification, formatShortDate, getSupabaseAdmin } from '../utils/supabaseAdmin';
+import { authenticate } from '../middleware/authenticate.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { createUserNotification, formatShortDate, getSupabaseAdmin } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 router.use(authenticate);

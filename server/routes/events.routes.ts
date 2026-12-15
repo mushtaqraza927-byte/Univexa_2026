@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../middleware/authenticate';
-import { authorizeRole } from '../middleware/authorizeRole';
-import { asyncHandler } from '../middleware/errorHandler';
-import { uploadRateLimiter } from '../middleware/rateLimiter';
-import { validateBody } from '../middleware/validateRequest';
-import { ApiError, AuthenticatedRequest } from '../types/api';
-import { getSupabaseAdmin, normalizeSafeExternalUrl } from '../utils/supabaseAdmin';
+import { authenticate } from '../middleware/authenticate.ts';
+import { authorizeRole } from '../middleware/authorizeRole.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { uploadRateLimiter } from '../middleware/rateLimiter.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { getSupabaseAdmin, normalizeSafeExternalUrl } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 router.use(authenticate);

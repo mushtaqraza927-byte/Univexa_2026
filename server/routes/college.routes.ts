@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../middleware/authenticate';
-import { authorizeRole } from '../middleware/authorizeRole';
-import { asyncHandler } from '../middleware/errorHandler';
-import { validateBody } from '../middleware/validateRequest';
-import { ApiError, AuthenticatedRequest } from '../types/api';
-import { getSupabaseAdmin, logAuditEvent } from '../utils/supabaseAdmin';
+import { authenticate } from '../middleware/authenticate.ts';
+import { authorizeRole } from '../middleware/authorizeRole.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { getSupabaseAdmin, logAuditEvent } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 router.use(authenticate, authorizeRole('college', 'admin'));

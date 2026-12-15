@@ -86,6 +86,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     publicColleges,
     bootstrapWorkspace,
     setManualAuthInFlight,
+    setSuppressSignOutRedirect,
     navigateTo,
     canGoBack,
     goBack,
@@ -99,10 +100,15 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   const meta = ROLE_META[selectedAuthRole];
   const RoleIcon = meta.Icon;
+
+  useEffect(() => {
+    setErrorMsg('');
+  }, [mode, selectedAuthRole]);
 
   useEffect(() => {
     if (selectedAuthRole === 'admin' && mode === 'register') {
@@ -113,6 +119,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setInfoMsg('');
 
     if (!isSupabaseConfigured) {
       setErrorMsg(
@@ -136,14 +143,16 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please enter a valid email address.');
       return;
     }
-    if (password.trim().length < 8) {
-      setErrorMsg('Password must consist of at least 8 characters.');
-      return;
-    }
-    const specialCharPattern = /[^a-zA-Z0-9\s]/;
-    if (!specialCharPattern.test(password.trim())) {
-      setErrorMsg('Password must contain at least one special character (e.g. @, #, $, %, etc.).');
-      return;
+    if (mode === 'register') {
+      if (password.trim().length < 8) {
+        setErrorMsg('Password must consist of at least 8 characters.');
+        return;
+      }
+      const specialCharPattern = /[^a-zA-Z0-9\s]/;
+      if (!specialCharPattern.test(password.trim())) {
+        setErrorMsg('Password must contain at least one special character (e.g. @, #, $, %, etc.).');
+        return;
+      }
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -201,8 +210,10 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         const resolvedRole = await bootstrapWorkspace({
           redirectToDashboard: true,
           preferredRole: 'admin',
+          accessToken: signInRes.data.session.access_token,
         });
         if (resolvedRole !== 'admin') {
+          setSuppressSignOutRedirect(true);
           await supabase.auth.signOut();
           setErrorMsg('You are not authorized for Admin Panel access.');
           return;
@@ -211,13 +222,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         return;
       }
 
+      let activeSessionToken = '';
       if (mode === 'register') {
         const { data, error } = await supabase.auth.signUp({
           email: userEmail,
           password: password.trim(),
           options: {
+            emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
             data: {
               full_name: fullName.trim(),
+              requested_role: selectedAuthRole,
+              college_name: collegeName.trim(),
+              usn: usn.trim(),
             },
           },
         });
@@ -228,10 +244,14 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         }
 
         if (!data.session) {
-          notify('Verification email sent! Please confirm your email address, then log in.');
+          setInfoMsg(
+            `Verification link sent to ${userEmail}. Please confirm your email (check Inbox/Spam), then sign in below.`
+          );
+          notify('Verification email sent! Please confirm your email, then log in.');
           navigateTo('login', { role: selectedAuthRole });
           return;
         }
+        activeSessionToken = data.session.access_token;
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: userEmail,
@@ -242,6 +262,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           setErrorMsg(error?.message || 'Invalid login credentials.');
           return;
         }
+        activeSessionToken = data.session.access_token;
       }
 
       try {
@@ -253,6 +274,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           message?: string;
         }>('/api/auth/complete-onboarding', {
           method: 'POST',
+          accessToken: activeSessionToken,
           body: JSON.stringify({
             mode,
             requestedRole: selectedAuthRole,
@@ -263,15 +285,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         });
 
         if (selectedAuthRole === 'college' && onboarding.verificationStatus === 'Pending') {
+          setSuppressSignOutRedirect(true);
           await supabase.auth.signOut();
-          notify(
+          const msg =
             onboarding.message ||
-              'Institution submitted for Admin approval. You can log in once approved.'
-          );
+            'Institution submitted for Admin approval. You can log in once approved.';
+          setInfoMsg(msg);
+          notify(msg);
           navigateTo('login', { role: 'college' });
           return;
         }
       } catch (onboardingErr) {
+        setSuppressSignOutRedirect(true);
         await supabase.auth.signOut();
         throw onboardingErr;
       }
@@ -279,6 +304,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       const resolvedRole = await bootstrapWorkspace({
         redirectToDashboard: true,
         preferredRole: selectedAuthRole,
+        accessToken: activeSessionToken,
       });
 
       if (!resolvedRole) {
@@ -576,6 +602,16 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                       ))}
                     </datalist>
                   </div>
+                  {mode === 'register' && selectedAuthRole === 'college' && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      New institutions are reviewed by Platform Admin before College Portal login is activated.
+                    </p>
+                  )}
+                  {mode === 'register' && selectedAuthRole === 'staff' && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Your faculty email must be authorized by your College Portal administrator.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -705,6 +741,12 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
                 </svg>
                 Continue with Google
               </button>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-medium text-emerald-800">
+              {infoMsg}
             </div>
           )}
 

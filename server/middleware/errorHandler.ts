@@ -1,5 +1,5 @@
-import { NextFunction, Request, RequestHandler, Response } from 'express';
-import { ApiError } from '../types/api';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { ApiError } from '../types/api.ts';
 
 export const asyncHandler =
   (fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void): RequestHandler =>

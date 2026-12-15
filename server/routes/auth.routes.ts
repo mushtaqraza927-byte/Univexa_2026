@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../middleware/authenticate';
-import { asyncHandler } from '../middleware/errorHandler';
-import { authRateLimiter } from '../middleware/rateLimiter';
-import { validateBody } from '../middleware/validateRequest';
-import { buildWorkspaceBootstrap } from '../services/bootstrapService';
-import { ApiError, AuthenticatedRequest } from '../types/api';
-import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin';
+import { authenticate } from '../middleware/authenticate.ts';
+import { asyncHandler } from '../middleware/errorHandler.ts';
+import { authRateLimiter } from '../middleware/rateLimiter.ts';
+import { validateBody } from '../middleware/validateRequest.ts';
+import { buildWorkspaceBootstrap } from '../services/bootstrapService.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 
@@ -122,10 +122,34 @@ router.post(
     const supabase = getSupabaseAdmin();
     const cleanEmail = user.email.trim().toLowerCase();
 
-    // Update display name if provided
-    if (body.fullName && body.fullName !== user.fullName) {
-      await supabase.from('profiles').update({ full_name: body.fullName }).eq('id', user.id);
-    }
+    const { data: authUserData } = await supabase.auth.admin.getUserById(user.id);
+    const authMeta = (authUserData?.user?.user_metadata ?? {}) as Record<string, unknown>;
+    const metaRequestedRole =
+      typeof authMeta.requested_role === 'string' ? authMeta.requested_role : '';
+    const effectiveCollegeInput =
+      body.collegeName ||
+      (typeof authMeta.college_name === 'string' ? authMeta.college_name.trim() : '');
+    const effectiveUsnInput =
+      body.usn || (typeof authMeta.usn === 'string' ? authMeta.usn.trim() : '');
+
+    const displayName =
+      body.fullName ||
+      user.fullName ||
+      (typeof authMeta.full_name === 'string' ? authMeta.full_name.trim() : '') ||
+      (typeof authMeta.name === 'string' ? authMeta.name.trim() : '') ||
+      cleanEmail.split('@')[0];
+
+    // Ensure profile row exists and keep display name updated
+    await supabase.from('profiles').upsert(
+      {
+        id: user.id,
+        email: cleanEmail,
+        full_name: displayName,
+        role: user.role || 'student',
+        account_status: user.accountStatus || 'Active',
+      },
+      { onConflict: 'id' }
+    );
 
     // Fetch existing colleges
     const { data: colleges } = await supabase.from('colleges').select('*');
@@ -178,7 +202,7 @@ router.post(
       return;
     }
 
-    const normInputCollege = normalizeCollegeName(body.collegeName);
+    const normInputCollege = normalizeCollegeName(effectiveCollegeInput);
 
     const findCollegeByInput = () => {
       if (normInputCollege) {
@@ -232,18 +256,22 @@ router.post(
         return;
       }
 
-      if (body.mode !== 'register') {
+      const canRegisterCollege =
+        body.mode === 'register' ||
+        (metaRequestedRole === 'college' && Boolean(effectiveCollegeInput));
+
+      if (!canRegisterCollege) {
         throw new ApiError(403, 'You are not authorized by Admin. Register your institution first.');
       }
 
-      if (!body.collegeName) {
+      if (!effectiveCollegeInput) {
         throw new ApiError(400, 'Please enter your College / Institution Name.');
       }
 
       const { data: newCollege, error: colErr } = await supabase
         .from('colleges')
         .insert({
-          college_name: body.collegeName,
+          college_name: effectiveCollegeInput,
           aishe_code: body.aisheCode ? body.aisheCode.toUpperCase() : 'AISHE-PENDING',
           official_email: cleanEmail,
           location: body.location || 'India',
@@ -279,7 +307,7 @@ router.post(
       await logAuditEvent({
         actorId: user.id,
         actorRole: 'college',
-        event: `Submitted new institution verification request: ${body.collegeName}`,
+        event: `Submitted new institution verification request: ${effectiveCollegeInput}`,
         entityType: 'college',
         entityId: newCollege.id,
       });
@@ -354,7 +382,7 @@ router.post(
         {
           user_id: user.id,
           college_id: matchedCol?.id ?? null,
-          college_name: matchedCol?.college_name || body.collegeName || '',
+          college_name: matchedCol?.college_name || effectiveCollegeInput || '',
           department: activeAllowlist?.department || body.department || '',
           designation: activeAllowlist?.designation || 'Faculty',
         },
@@ -371,7 +399,7 @@ router.post(
     }
 
     // ---------------- STUDENT ROLE ----------------
-    const cleanUsn = body.usn.trim().toUpperCase();
+    const cleanUsn = effectiveUsnInput.toUpperCase();
     const { data: stuAllowRows } = await supabase
       .from('authorized_students')
       .select('*')
@@ -392,20 +420,29 @@ router.post(
       ? collegeList.find((c) => c.id === activeStuAllow.college_id)
       : findCollegeByInput();
 
-    if (body.mode === 'login' && !activeStuAllow) {
-      // Allow login if student already completed onboarding previously (e.g. Google OAuth or registered student)
+    if (body.mode === 'login' && !activeStuAllow && metaRequestedRole !== 'student') {
       const { data: existingStuProf } = await supabase
         .from('student_profiles')
         .select('college_id, college_name')
         .eq('user_id', user.id)
         .maybeSingle();
 
-      if (!existingStuProf && !matchedCol) {
+      // Allow any already-authenticated non-suspended student (including Google OAuth / pre-existing accounts)
+      if (!existingStuProf && !matchedCol && user.role !== 'student') {
         throw new ApiError(403, 'You are not authorized by your institution yet.');
       }
     }
 
-    await supabase.from('profiles').update({ role: 'student' }).eq('id', user.id);
+    await supabase.from('profiles').upsert(
+      {
+        id: user.id,
+        email: cleanEmail,
+        full_name: displayName,
+        role: 'student',
+        account_status: 'Active',
+      },
+      { onConflict: 'id' }
+    );
 
     if (matchedCol) {
       await supabase.from('college_memberships').upsert(
@@ -431,7 +468,10 @@ router.post(
         user_id: user.id,
         college_id: matchedCol?.id ?? existingStudentProf?.college_id ?? null,
         college_name:
-          matchedCol?.college_name || body.collegeName || existingStudentProf?.college_name || '',
+          matchedCol?.college_name ||
+          effectiveCollegeInput ||
+          existingStudentProf?.college_name ||
+          '',
         roll_number: cleanUsn || activeStuAllow?.roll_no || existingStudentProf?.roll_number || '',
         branch: activeStuAllow?.branch || existingStudentProf?.branch || '',
         semester: activeStuAllow?.semester || existingStudentProf?.semester || '',

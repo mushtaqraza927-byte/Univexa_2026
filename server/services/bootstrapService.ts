@@ -1,5 +1,5 @@
-import { AuthenticatedUser } from '../types/api';
-import { formatShortDate, formatShortTime, getSupabaseAdmin } from '../utils/supabaseAdmin';
+import type { AuthenticatedUser } from '../types/api.ts';
+import { formatShortDate, formatShortTime, getSupabaseAdmin } from '../utils/supabaseAdmin.ts';
 
 export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
   const supabase = getSupabaseAdmin();
