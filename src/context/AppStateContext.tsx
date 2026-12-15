@@ -193,6 +193,7 @@ interface AppContextValue extends WorkspaceState {
     redirectToDashboard?: boolean;
     preferredRole?: UserRole;
   }) => Promise<UserRole | null>;
+  setManualAuthInFlight: (inFlight: boolean) => void;
   refreshPublicDirectory: () => Promise<void>;
   loginAsRole: (
     role: UserRole,
@@ -386,6 +387,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   currentNavRef.current = { page, activeRole, selectedAuthRole, activeDashboardTab };
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const realtimeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingAuthTargetRef = useRef(pendingAuthTarget);
+  pendingAuthTargetRef.current = pendingAuthTarget;
+  const manualAuthInFlightRef = useRef(false);
+  const oauthProcessingRef = useRef(false);
+
+  const setManualAuthInFlight = useCallback((inFlight: boolean) => {
+    manualAuthInFlightRef.current = inFlight;
+  }, []);
 
   const notify = useCallback((text: string) => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -460,10 +469,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }));
 
         if (options?.redirectToDashboard) {
+          const targetSnap = pendingAuthTargetRef.current;
           const targetTab =
-            pendingAuthTarget && pendingAuthTarget.role === userRole
-              ? pendingAuthTarget.tab
-              : 'overview';
+            targetSnap && targetSnap.role === userRole ? targetSnap.tab : 'overview';
           setActiveDashboardTabState(targetTab);
           setPendingAuthTarget(null);
           setPage('dashboard');
@@ -477,7 +485,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return null;
       }
     },
-    [notify, pendingAuthTarget]
+    [notify]
   );
 
   // Initial session hydration + Supabase Auth listener + clean up legacy localStorage
@@ -498,8 +506,112 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let cancelled = false;
 
+    const readAndClearPendingOAuthRole = (): string | null => {
+      let role: string | null = null;
+      try {
+        role = sessionStorage.getItem(OAUTH_PENDING_ROLE_KEY);
+        sessionStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      if (!role) {
+        try {
+          const raw = localStorage.getItem(OAUTH_PENDING_ROLE_KEY);
+          localStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as { role?: string; ts?: number };
+            if (parsed.role && (!parsed.ts || Date.now() - parsed.ts < 10 * 60 * 1000)) {
+              role = parsed.role;
+            }
+          }
+        } catch {
+          // Ignore localStorage restrictions
+        }
+      } else {
+        try {
+          localStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+        } catch {
+          // Ignore
+        }
+      }
+      if (role && ['student', 'college', 'staff', 'admin', 'auto'].includes(role)) {
+        return role;
+      }
+      return null;
+    };
+
+    const completeOAuthAndRedirect = async (
+      session: { user: { user_metadata?: Record<string, unknown> } },
+      isOAuthUrlCallback: boolean
+    ) => {
+      if (oauthProcessingRef.current || cancelled) return;
+      oauthProcessingRef.current = true;
+
+      try {
+        const pendingRole = readAndClearPendingOAuthRole();
+        const shouldOnboard = Boolean(pendingRole) || isOAuthUrlCallback;
+
+        let resolvedPreferredRole: UserRole | undefined =
+          pendingRole && pendingRole !== 'auto' ? (pendingRole as UserRole) : undefined;
+
+        if (shouldOnboard) {
+          try {
+            const onboarding = await apiFetch<{
+              ok: boolean;
+              role?: UserRole;
+              verificationStatus?: string;
+              message?: string;
+            }>('/api/auth/complete-onboarding', {
+              method: 'POST',
+              body: JSON.stringify({
+                mode: 'oauth',
+                requestedRole: pendingRole || 'auto',
+                fullName:
+                  (session.user.user_metadata?.full_name as string | undefined) ||
+                  (session.user.user_metadata?.name as string | undefined) ||
+                  '',
+              }),
+            });
+            if (onboarding.role) {
+              resolvedPreferredRole = onboarding.role;
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Account authorization pending.';
+            notify(msg);
+            await supabase.auth.signOut().catch(() => {});
+            if (!cancelled) {
+              setPage('login');
+            }
+            return;
+          }
+        }
+
+        if (isOAuthUrlCallback && typeof window !== 'undefined' && window.history?.replaceState) {
+          try {
+            window.history.replaceState({}, '', window.location.pathname || '/');
+          } catch {
+            // Ignore history restrictions
+          }
+        }
+
+        if (!cancelled) {
+          await bootstrapWorkspace({
+            redirectToDashboard: true,
+            preferredRole: resolvedPreferredRole,
+          });
+        }
+      } finally {
+        oauthProcessingRef.current = false;
+      }
+    };
+
     const hydrateFromSession = async () => {
       try {
+        const hasOAuthUrlParams =
+          typeof window !== 'undefined' &&
+          (window.location.hash.includes('access_token') ||
+            window.location.search.includes('code='));
+
         const { data } = await supabase.auth.getSession();
         const session = data.session;
         if (!session || cancelled) {
@@ -507,43 +619,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return;
         }
 
-        // Complete OAuth onboarding if returning from Google redirect
-        let pendingRole: UserRole | null = null;
-        try {
-          const savedRole = sessionStorage.getItem(OAUTH_PENDING_ROLE_KEY) as UserRole | null;
-          if (savedRole && ['student', 'college', 'staff', 'admin'].includes(savedRole)) {
-            pendingRole = savedRole;
-            sessionStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
-          }
-        } catch {
-          // Ignore sessionStorage issues
-        }
-
-        if (pendingRole) {
-          try {
-            await apiFetch('/api/auth/complete-onboarding', {
-              method: 'POST',
-              body: JSON.stringify({
-                mode: 'login',
-                requestedRole: pendingRole,
-                fullName:
-                  (session.user.user_metadata?.full_name as string | undefined) ||
-                  (session.user.user_metadata?.name as string | undefined) ||
-                  '',
-              }),
-            });
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Account authorization pending.';
-            notify(msg);
-          }
-        }
-
-        if (!cancelled) {
-          await bootstrapWorkspace({
-            redirectToDashboard: Boolean(pendingRole) || window.location.hash.includes('access_token'),
-            preferredRole: pendingRole ?? undefined,
-          });
-        }
+        await completeOAuthAndRedirect(session, hasOAuthUrlParams);
       } finally {
         if (!cancelled) setAuthInitializing(false);
       }
@@ -551,13 +627,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     void hydrateFromSession();
 
-    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         setCurrentUserId(null);
         setActiveRole(null);
         setState(createEmptyState());
         setPage('home');
         setActiveDashboardTabState('overview');
+      } else if (event === 'SIGNED_IN' && session && !manualAuthInFlightRef.current) {
+        const hasOAuthUrlParams =
+          typeof window !== 'undefined' &&
+          (window.location.hash.includes('access_token') ||
+            window.location.search.includes('code='));
+        void completeOAuthAndRedirect(session, hasOAuthUrlParams);
       } else if (event === 'TOKEN_REFRESHED') {
         void bootstrapWorkspace();
       }
@@ -2013,6 +2095,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSelectedAuthRole,
         setActiveDashboardTab,
         bootstrapWorkspace,
+        setManualAuthInFlight,
         refreshPublicDirectory,
         loginAsRole,
         logout,

@@ -11,8 +11,8 @@ import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/
 const router = Router();
 
 const onboardingSchema = z.object({
-  mode: z.enum(['login', 'register']).default('login'),
-  requestedRole: z.enum(['student', 'college', 'staff', 'admin']).default('student'),
+  mode: z.enum(['login', 'register', 'oauth']).default('login'),
+  requestedRole: z.enum(['student', 'college', 'staff', 'admin', 'auto']).default('student'),
   fullName: z.string().trim().max(150).optional().default(''),
   collegeName: z.string().trim().max(200).optional().default(''),
   usn: z.string().trim().max(60).optional().default(''),
@@ -127,7 +127,50 @@ router.post(
       await supabase.from('profiles').update({ full_name: body.fullName }).eq('id', user.id);
     }
 
-    if (body.requestedRole === 'admin') {
+    // Fetch existing colleges
+    const { data: colleges } = await supabase.from('colleges').select('*');
+    const collegeList = colleges ?? [];
+
+    let effectiveRole: 'student' | 'college' | 'staff' | 'admin';
+    if (body.requestedRole === 'auto') {
+      if (user.role === 'admin') {
+        effectiveRole = 'admin';
+      } else {
+        const collegeByEmail = collegeList.find(
+          (c) => c.official_email.toLowerCase() === cleanEmail
+        );
+        if (collegeByEmail) {
+          effectiveRole = 'college';
+        } else {
+          const { data: activeStaffRows } = await supabase
+            .from('authorized_staff')
+            .select('id, status')
+            .ilike('email', cleanEmail);
+          const { data: activeMembership } = await supabase
+            .from('college_memberships')
+            .select('membership_type, status')
+            .eq('user_id', user.id)
+            .eq('status', 'Active')
+            .limit(1)
+            .maybeSingle();
+
+          if (
+            (activeStaffRows ?? []).some((s) => s.status === 'Active') ||
+            activeMembership?.membership_type === 'staff'
+          ) {
+            effectiveRole = 'staff';
+          } else if (activeMembership?.membership_type === 'college_admin') {
+            effectiveRole = 'college';
+          } else {
+            effectiveRole = 'student';
+          }
+        }
+      }
+    } else {
+      effectiveRole = body.requestedRole;
+    }
+
+    if (effectiveRole === 'admin') {
       if (user.role !== 'admin') {
         throw new ApiError(403, 'You are not authorized for Admin Panel access.');
       }
@@ -135,9 +178,6 @@ router.post(
       return;
     }
 
-    // Fetch existing colleges
-    const { data: colleges } = await supabase.from('colleges').select('*');
-    const collegeList = colleges ?? [];
     const normInputCollege = normalizeCollegeName(body.collegeName);
 
     const findCollegeByInput = () => {
@@ -148,7 +188,7 @@ router.post(
     };
 
     // ---------------- COLLEGE ROLE ----------------
-    if (body.requestedRole === 'college') {
+    if (effectiveRole === 'college') {
       let matchedCollege = collegeList.find(
         (c) =>
           c.official_email.toLowerCase() === cleanEmail ||
@@ -166,7 +206,7 @@ router.post(
         if (matchedCollege.verification_status === 'Rejected') {
           throw new ApiError(403, 'This institution verification request was rejected.');
         }
-        if (matchedCollege.verification_status === 'Pending' && body.mode === 'login') {
+        if (matchedCollege.verification_status === 'Pending' && body.mode !== 'register') {
           throw new ApiError(403, 'Your institution registration is pending Admin approval.');
         }
 
@@ -192,7 +232,7 @@ router.post(
         return;
       }
 
-      if (body.mode === 'login') {
+      if (body.mode !== 'register') {
         throw new ApiError(403, 'You are not authorized by Admin. Register your institution first.');
       }
 
@@ -255,7 +295,7 @@ router.post(
     }
 
     // ---------------- STAFF ROLE ----------------
-    if (body.requestedRole === 'staff') {
+    if (effectiveRole === 'staff') {
       const { data: staffRows } = await supabase
         .from('authorized_staff')
         .select('*')
@@ -268,7 +308,7 @@ router.post(
         throw new ApiError(403, 'Your faculty access has been suspended by your institution.');
       }
 
-      if (!activeAllowlist && body.mode === 'login') {
+      if (!activeAllowlist && body.mode !== 'register') {
         // Also check existing active membership
         const { data: existingMembership } = await supabase
           .from('college_memberships')

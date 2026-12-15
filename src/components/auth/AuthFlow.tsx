@@ -85,6 +85,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     collegeProfile,
     publicColleges,
     bootstrapWorkspace,
+    setManualAuthInFlight,
     navigateTo,
     canGoBack,
     goBack,
@@ -168,6 +169,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     }
 
     setIsLoading(true);
+    setManualAuthInFlight(true);
     try {
       // Admin login: verify via Supabase Auth + server-side /api/auth/admin-bootstrap
       if (selectedAuthRole === 'admin') {
@@ -193,7 +195,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
         if (signInRes.error || !signInRes.data.session) {
           setErrorMsg(signInRes.error?.message || 'Unable to sign in as Administrator.');
-          setIsLoading(false);
           return;
         }
 
@@ -204,7 +205,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         if (resolvedRole !== 'admin') {
           await supabase.auth.signOut();
           setErrorMsg('You are not authorized for Admin Panel access.');
-          setIsLoading(false);
           return;
         }
         notify('Welcome to Admin Panel!');
@@ -224,14 +224,12 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
         if (error) {
           setErrorMsg(error.message);
-          setIsLoading(false);
           return;
         }
 
         if (!data.session) {
           notify('Verification email sent! Please confirm your email address, then log in.');
           navigateTo('login', { role: selectedAuthRole });
-          setIsLoading(false);
           return;
         }
       } else {
@@ -242,7 +240,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
         if (error || !data.session) {
           setErrorMsg(error?.message || 'Invalid login credentials.');
-          setIsLoading(false);
           return;
         }
       }
@@ -272,7 +269,6 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               'Institution submitted for Admin approval. You can log in once approved.'
           );
           navigateTo('login', { role: 'college' });
-          setIsLoading(false);
           return;
         }
       } catch (onboardingErr) {
@@ -280,23 +276,33 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
         throw onboardingErr;
       }
 
-      await bootstrapWorkspace({
+      const resolvedRole = await bootstrapWorkspace({
         redirectToDashboard: true,
         preferredRole: selectedAuthRole,
       });
 
+      if (!resolvedRole) {
+        setErrorMsg('Signed in, but failed to load your dashboard. Please try again.');
+        return;
+      }
+
       notify(
-        selectedAuthRole === 'college'
+        resolvedRole === 'college'
           ? 'Welcome to the College Portal!'
+          : resolvedRole === 'staff'
+          ? 'Welcome to the Staff Portal!'
+          : resolvedRole === 'admin'
+          ? 'Welcome to Admin Panel!'
           : mode === 'register'
-          ? 'Registration successful! Welcome to Univexa.'
-          : 'Welcome back to Univexa!'
+          ? 'Registration successful! Welcome to your Student Dashboard.'
+          : 'Welcome back to your Student Dashboard!'
       );
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'An unexpected error occurred during authentication.';
       setErrorMsg(message);
     } finally {
+      setManualAuthInFlight(false);
       setIsLoading(false);
     }
   };
@@ -341,13 +347,24 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     }
     setIsLoading(true);
     try {
+      const pendingRoleValue =
+        mode === 'select'
+          ? 'auto'
+          : selectedAuthRole === 'admin'
+          ? 'auto'
+          : selectedAuthRole;
       try {
-        sessionStorage.setItem(
-          'univexa_pending_oauth_role',
-          selectedAuthRole === 'admin' ? 'student' : selectedAuthRole
-        );
+        sessionStorage.setItem('univexa_pending_oauth_role', pendingRoleValue);
       } catch {
         // Ignore sessionStorage restrictions
+      }
+      try {
+        localStorage.setItem(
+          'univexa_pending_oauth_role',
+          JSON.stringify({ role: pendingRoleValue, ts: Date.now() })
+        );
+      } catch {
+        // Ignore localStorage restrictions
       }
       const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
       const { error } = await supabase.auth.signInWithOAuth({
