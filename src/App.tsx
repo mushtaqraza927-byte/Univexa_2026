@@ -1,6 +1,8 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { AuthFlow } from './components/auth/AuthFlow';
+import { SignIn } from './components/auth/SignIn';
+import { SignUp } from './components/auth/SignUp';
 import { CareerPilotView } from './components/career/CareerPilotView';
 import { UnivexaLogo } from './components/common/BrandMark';
 import { CommunityView } from './components/community/CommunityView';
@@ -74,8 +76,8 @@ const UnivexaRouter: React.FC = () => {
     <>
       {page === 'home' && <HomePage />}
       {page === 'login-select' && <AuthFlow mode="select" />}
-      {page === 'login' && <AuthFlow mode="login" />}
-      {page === 'register' && <AuthFlow mode="register" />}
+      {page === 'login' && <SignIn />}
+      {page === 'register' && <SignUp />}
       {page === 'explorer-community' && (
         <div className="min-h-screen bg-slate-50">
           <ExplorerHeader />

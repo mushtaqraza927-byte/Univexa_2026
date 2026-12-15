@@ -417,17 +417,19 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   </div>
 
                   <div className="my-1.5 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      clearWorkspaceData();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Clear Saved Data
-                  </button>
+                  {activeRole === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        clearWorkspaceData();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Clear Saved Data
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
