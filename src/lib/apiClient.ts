@@ -1,5 +1,38 @@
 import { isSupabaseConfigured, supabase } from '../supabaseClient.js';
 
+const normalizeApiBaseUrl = (raw?: string): string => {
+  const trimmed = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('VITE_API_BASE_URL must use http:// or https://');
+    }
+    return trimmed;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : 'Invalid URL';
+    throw new Error(`Invalid VITE_API_BASE_URL configuration: ${detail}`);
+  }
+};
+
+export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
+
+export const buildApiUrl = (path: string): string => {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!API_BASE_URL) {
+    if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+      throw new Error(
+        'VITE_API_BASE_URL is not configured. Add VITE_API_BASE_URL=https://univexa-2026.onrender.com in Vercel Environment Variables and redeploy.'
+      );
+    }
+    return normalizedPath;
+  }
+  return `${API_BASE_URL}${normalizedPath}`;
+};
+
 export const getAccessToken = async (): Promise<string | null> => {
   if (!isSupabaseConfigured) return null;
   try {
@@ -40,9 +73,11 @@ export async function apiFetch<T = unknown>(
     }
   }
 
+  const targetUrl = buildApiUrl(path);
+
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(targetUrl, {
       ...rest,
       headers: mergedHeaders,
     });

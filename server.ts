@@ -40,27 +40,73 @@ async function startServer() {
     })
   );
 
-  const allowedOrigins = [
-    process.env.APP_URL,
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-  ].filter(Boolean) as string[];
+  const parseOrigins = (raw?: string): string[] =>
+    (raw ?? '')
+      .split(',')
+      .map((item) => item.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin) || !isProd) {
-          callback(null, true);
-          return;
-        }
-        callback(null, true);
-      },
-      credentials: true,
-    })
+  const allowedOrigins = Array.from(
+    new Set([
+      'https://univexa-2026-two.vercel.app',
+      ...parseOrigins(process.env.APP_URL),
+      ...parseOrigins(process.env.ALLOWED_ORIGINS),
+      ...parseOrigins(process.env.RENDER_EXTERNAL_URL),
+      ...(!isProd
+        ? [
+            'http://localhost:3000',
+            'http://127.0.0.1:3000',
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+          ]
+        : []),
+    ])
   );
+
+  const corsOptions: cors.CorsOptions = {
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        callback(null, true);
+        return;
+      }
+      if (!isProd) {
+        try {
+          const parsed = new URL(normalizedOrigin);
+          if (
+            parsed.hostname === 'localhost' ||
+            parsed.hostname === '127.0.0.1' ||
+            parsed.hostname.endsWith('.run.app')
+          ) {
+            callback(null, true);
+            return;
+          }
+        } catch {
+          // Invalid Origin header; reject below
+        }
+      }
+      callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: false,
+    optionsSuccessStatus: 204,
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '10mb' }));
   app.use('/api', apiRateLimiter);
+
+  // Health alias for Render / external monitors
+  app.get('/api/health', (_req, res) => {
+    res.redirect(307, '/api/public/health');
+  });
 
   // Modular API routes
   app.use('/api/public', publicRoutes);
@@ -78,8 +124,11 @@ async function startServer() {
   app.use('/api', notificationsRoutes);
 
   // JSON 404 for unknown API paths
-  app.use('/api/*', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
+  app.use('/api/*', (req, res) => {
+    res.status(404).json({
+      error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+      code: 'NOT_FOUND',
+    });
   });
 
   // Global error handler
@@ -94,15 +143,27 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      const indexPath = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexPath)) {
+    const indexPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
         res.sendFile(indexPath);
-      } else {
-        res.status(404).send('Build output not found.');
-      }
-    });
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.json({
+          ok: true,
+          service: 'univexa-api',
+          health: '/api/public/health',
+        });
+      });
+      app.get('*', (_req, res) => {
+        res.status(404).json({
+          error: 'Route not found on Univexa API server.',
+          code: 'NOT_FOUND',
+        });
+      });
+    }
   }
 
   app.listen(port, '0.0.0.0', () => {
