@@ -178,6 +178,8 @@ interface NavSnapshot {
 interface AppContextValue extends WorkspaceState {
   currentUserId: string | null;
   authInitializing: boolean;
+  authError: string | null;
+  setAuthError: (err: string | null) => void;
   publicColleges: PublicCollegeItem[];
   page: AppPage;
   activeRole: UserRole | null;
@@ -370,6 +372,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [state, setState] = useState<WorkspaceState>(createEmptyState);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authInitializing, setAuthInitializing] = useState<boolean>(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [publicColleges, setPublicColleges] = useState<PublicCollegeItem[]>([]);
   const [page, setPage] = useState<AppPage>('home');
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
@@ -489,6 +492,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           activeUserEmail: data.user?.email ?? prev.activeUserEmail,
         }));
 
+        setAuthError(null);
+
         if (options?.redirectToDashboard) {
           const targetSnap = pendingAuthTargetRef.current;
           const targetTab =
@@ -502,6 +507,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return userRole;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to load workspace data.';
+        if (options?.redirectToDashboard) {
+          setAuthError(msg);
+        }
         notify(msg);
         return null;
       }
@@ -603,6 +611,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
             } catch (err) {
               const msg = err instanceof Error ? err.message : 'Account authorization pending.';
+              setAuthError(msg);
               notify(msg);
               suppressSignOutRedirectRef.current = true;
               await supabase.auth.signOut().catch(() => {});
@@ -622,11 +631,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
 
           if (!cancelled) {
-            await bootstrapWorkspace({
+            const loadedRole = await bootstrapWorkspace({
               redirectToDashboard: true,
               preferredRole: resolvedPreferredRole,
               accessToken: session.access_token,
             });
+            if (!loadedRole && !cancelled) {
+              suppressSignOutRedirectRef.current = true;
+              await supabase.auth.signOut().catch(() => {});
+              setPage('login');
+            }
           }
         } finally {
           oauthPromiseRef.current = null;
@@ -650,13 +664,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             searchParams.get('error') ||
             hashParams.get('error');
           if (oauthErrDesc) {
-            notify(oauthErrDesc.replace(/\+/g, ' '));
+            const decodedErr = oauthErrDesc.replace(/\+/g, ' ');
+            setAuthError(decodedErr);
+            notify(decodedErr);
             try {
               window.history.replaceState({}, '', window.location.pathname || '/');
             } catch {
               // Ignore history restrictions
             }
-            setPage('login-select');
+            setPage('login');
             setAuthInitializing(false);
             return;
           }
@@ -854,6 +870,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ) {
       setPendingAuthTarget(null);
     }
+    setAuthError(null);
     setPage(nextPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -2161,6 +2178,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...state,
         currentUserId,
         authInitializing,
+        authError,
+        setAuthError,
         publicColleges,
         page,
         activeRole,

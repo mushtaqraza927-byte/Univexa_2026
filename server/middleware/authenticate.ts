@@ -19,7 +19,7 @@ const hydrateAuthenticatedUser = async (userId: string, fallbackEmail: string): 
     .maybeSingle();
 
   if (profileErr) {
-    throw new ApiError(500, 'Failed to load user profile.');
+    throw new ApiError(500, `Failed to load user profile: ${profileErr.message}`, 'PROFILE_LOAD_ERROR');
   }
 
   const role = (profile?.role as UserRole) || 'student';
@@ -100,7 +100,7 @@ export const authenticate = async (
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase.auth.getUser(token);
     if (error || !data?.user) {
-      throw new ApiError(401, 'Session expired or invalid. Please sign in again.', 'INVALID_TOKEN');
+      throw new ApiError(401, error?.message || 'Session expired or invalid. Please sign in again.', 'INVALID_TOKEN');
     }
 
     req.user = await hydrateAuthenticatedUser(data.user.id, data.user.email || '');

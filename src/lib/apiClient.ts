@@ -10,6 +10,18 @@ export const getAccessToken = async (): Promise<string | null> => {
   }
 };
 
+export class ApiClientError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit & { skipAuth?: boolean; accessToken?: string } = {}
@@ -28,17 +40,36 @@ export async function apiFetch<T = unknown>(
     }
   }
 
-  const response = await fetch(path, {
-    ...rest,
-    headers: mergedHeaders,
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...rest,
+      headers: mergedHeaders,
+    });
+  } catch (networkErr) {
+    const detail = networkErr instanceof Error ? networkErr.message : 'Network error';
+    throw new Error(`Unable to reach backend server (${detail}).`);
+  }
 
-  const payload = await response.json().catch(() => ({}));
+  const rawText = await response.text().catch(() => '');
+  let payload: Record<string, unknown> = {};
+  if (rawText) {
+    try {
+      payload = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+  }
+
   if (!response.ok) {
-    const msg =
-      (payload && typeof payload.error === 'string' && payload.error) ||
-      `Request failed (${response.status})`;
-    throw new Error(msg);
+    const baseMsg =
+      (typeof payload.error === 'string' && payload.error.trim()) ||
+      (rawText && !rawText.trim().startsWith('<') ? rawText.trim().slice(0, 220) : '') ||
+      response.statusText ||
+      'Request failed';
+    const code = typeof payload.code === 'string' && payload.code.trim() ? payload.code.trim() : undefined;
+    const formatted = `${baseMsg} (Backend ${response.status}${code ? ` · ${code}` : ''})`;
+    throw new ApiClientError(response.status, formatted, code);
   }
 
   return payload as T;

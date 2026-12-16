@@ -193,7 +193,7 @@ router.post(
       cleanEmail.split('@')[0];
 
     // Ensure profile row exists and keep display name updated
-    await supabase.from('profiles').upsert(
+    const { error: baseProfileErr } = await supabase.from('profiles').upsert(
       {
         id: user.id,
         email: cleanEmail,
@@ -203,6 +203,9 @@ router.post(
       },
       { onConflict: 'id' }
     );
+    if (baseProfileErr) {
+      throw new ApiError(500, `Failed to initialize user profile: ${baseProfileErr.message}`, 'PROFILE_UPSERT_ERROR');
+    }
 
     // Fetch existing colleges
     const { data: colleges } = await supabase.from('colleges').select('*');
@@ -486,7 +489,7 @@ router.post(
       }
     }
 
-    await supabase.from('profiles').upsert(
+    const { error: stuProfileUpsertErr } = await supabase.from('profiles').upsert(
       {
         id: user.id,
         email: cleanEmail,
@@ -496,6 +499,9 @@ router.post(
       },
       { onConflict: 'id' }
     );
+    if (stuProfileUpsertErr) {
+      throw new ApiError(500, `Failed to save student profile: ${stuProfileUpsertErr.message}`, 'PROFILE_UPSERT_ERROR');
+    }
 
     if (matchedCol) {
       await supabase.from('college_memberships').upsert(
@@ -516,7 +522,7 @@ router.post(
       .eq('user_id', user.id)
       .maybeSingle();
 
-    await supabase.from('student_profiles').upsert(
+    const { error: studentDetailsErr } = await supabase.from('student_profiles').upsert(
       {
         user_id: user.id,
         college_id: matchedCol?.id ?? existingStudentProf?.college_id ?? null,
@@ -534,6 +540,9 @@ router.post(
       },
       { onConflict: 'user_id' }
     );
+    if (studentDetailsErr) {
+      throw new ApiError(500, `Failed to save student academic details: ${studentDetailsErr.message}`, 'STUDENT_PROFILE_UPSERT_ERROR');
+    }
 
     res.json({
       ok: true,

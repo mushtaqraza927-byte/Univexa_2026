@@ -87,6 +87,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     bootstrapWorkspace,
     setManualAuthInFlight,
     setSuppressSignOutRedirect,
+    authError,
+    setAuthError,
     navigateTo,
     canGoBack,
     goBack,
@@ -105,6 +107,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
   const meta = ROLE_META[selectedAuthRole];
   const RoleIcon = meta.Icon;
+  const displayError = errorMsg || authError || '';
 
   useEffect(() => {
     setErrorMsg('');
@@ -119,6 +122,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setAuthError(null);
     setInfoMsg('');
 
     if (!isSupabaseConfigured) {
@@ -213,6 +217,13 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           accessToken: signInRes.data.session.access_token,
         });
 
+        if (resolvedRole === null) {
+          setSuppressSignOutRedirect(true);
+          await supabase.auth.signOut().catch(() => {});
+          return;
+        }
+
+        let adminBootstrapErrorMsg = '';
         if (resolvedRole !== 'admin') {
           try {
             await apiFetch('/api/auth/admin-bootstrap', {
@@ -228,15 +239,20 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               preferredRole: 'admin',
               accessToken: signInRes.data.session.access_token,
             });
-          } catch {
-            // Fall through to unauthorized handling below
+          } catch (bootstrapErr: unknown) {
+            adminBootstrapErrorMsg =
+              bootstrapErr instanceof Error ? bootstrapErr.message : 'Admin verification failed.';
           }
         }
 
         if (resolvedRole !== 'admin') {
           setSuppressSignOutRedirect(true);
-          await supabase.auth.signOut();
-          setErrorMsg('You are not authorized for Admin Panel access.');
+          await supabase.auth.signOut().catch(() => {});
+          if (adminBootstrapErrorMsg) {
+            setErrorMsg(adminBootstrapErrorMsg);
+          } else if (resolvedRole !== null) {
+            setErrorMsg('You are not authorized for Admin Panel access.');
+          }
           return;
         }
         notify('Welcome to Admin Panel!');
@@ -329,7 +345,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       });
 
       if (!resolvedRole) {
-        setErrorMsg('Signed in, but failed to load your dashboard. Please try again.');
+        setSuppressSignOutRedirect(true);
+        await supabase.auth.signOut().catch(() => {});
         return;
       }
 
@@ -386,6 +403,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
   const handleGoogleLogin = async () => {
     setErrorMsg('');
+    setAuthError(null);
     if (!isSupabaseConfigured) {
       setErrorMsg(
         'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.'
@@ -528,6 +546,11 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
               </svg>
               Continue with Google
             </button>
+            {displayError && (
+              <p className="mt-3 text-center text-xs font-medium text-rose-600" role="alert">
+                {displayError}
+              </p>
+            )}
           </div>
         </div>
 
@@ -771,9 +794,9 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
             </div>
           )}
 
-          {errorMsg && (
-            <p className="mt-3 text-center text-xs font-medium text-rose-600">
-              {errorMsg}
+          {displayError && (
+            <p className="mt-3 text-center text-xs font-medium text-rose-600" role="alert">
+              {displayError}
             </p>
           )}
 
