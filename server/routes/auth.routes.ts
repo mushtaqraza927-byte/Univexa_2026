@@ -456,17 +456,24 @@ router.post(
 
     // ---------------- STUDENT ROLE ----------------
     const cleanUsn = effectiveUsnInput.toUpperCase();
-    const { data: stuAllowRows } = await supabase
-      .from('authorized_students')
-      .select('*')
-      .or(
-        cleanUsn
-          ? `email.ilike.${cleanEmail},roll_no.ilike.${cleanUsn}`
-          : `email.ilike.${cleanEmail}`
-      );
+    const [stuByEmailRes, stuByRollRes] = await Promise.all([
+      supabase.from('authorized_students').select('*').ilike('email', cleanEmail),
+      cleanUsn
+        ? supabase.from('authorized_students').select('*').ilike('roll_no', cleanUsn)
+        : Promise.resolve({ data: [] as Array<Record<string, any>> }),
+    ]);
 
-    const activeStuAllow = (stuAllowRows ?? []).find((s) => s.status === 'Active');
-    const suspendedStuAllow = (stuAllowRows ?? []).find((s) => s.status === 'Suspended');
+    const seenAllowIds = new Set<string>();
+    const stuAllowRows = [...(stuByEmailRes.data ?? []), ...(stuByRollRes.data ?? [])].filter(
+      (row) => {
+        if (!row?.id || seenAllowIds.has(row.id)) return false;
+        seenAllowIds.add(row.id);
+        return true;
+      }
+    );
+
+    const activeStuAllow = stuAllowRows.find((s) => s.status === 'Active');
+    const suspendedStuAllow = stuAllowRows.find((s) => s.status === 'Suspended');
 
     if (suspendedStuAllow) {
       throw new ApiError(403, 'Your student account is suspended by your institution.');
