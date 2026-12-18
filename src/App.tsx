@@ -130,7 +130,7 @@ const UnivexaRouter: React.FC = () => {
           {activeRole === 'college' && <CollegeDashboard />}
           {activeRole === 'staff' && <StaffDashboard />}
           {activeRole === 'admin' && <AdminDashboard />}
-          {!activeRole && <HomePage />}
+          {!activeRole && <SignIn />}
         </>
       )}
       <ToastStack />

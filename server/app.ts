@@ -43,11 +43,41 @@ export const parseAllowedOrigins = (values: Array<string | undefined>): string[]
   for (const raw of values) {
     if (!raw) continue;
     for (const part of raw.split(',')) {
-      const normalized = normalizeOrigin(part);
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      if (trimmed.includes('*')) continue;
+      const normalized = normalizeOrigin(trimmed);
       if (normalized) result.add(normalized);
     }
   }
   return Array.from(result);
+};
+
+const compileOriginWildcardPattern = (rawPattern: string): RegExp | null => {
+  const cleaned = rawPattern.trim().replace(/\/+$/, '').toLowerCase();
+  if (!cleaned || !cleaned.includes('*')) return null;
+  if (!/^https?:\/\//i.test(cleaned)) return null;
+  const escaped = cleaned.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+');
+  try {
+    return new RegExp(`^${escaped}$`, 'i');
+  } catch {
+    return null;
+  }
+};
+
+const APPROVED_VERCEL_PREVIEW_PATTERNS: RegExp[] = [
+  /^https:\/\/univexa-2026(?:-[a-z0-9-]+)?\.vercel\.app$/i,
+  /^https:\/\/univexa-[a-z0-9-]+-2026-hajiras-projects-2bc34f9f\.vercel\.app$/i,
+  /^https:\/\/univexa-2026-[a-z0-9-]+-hajiras-projects-2bc34f9f\.vercel\.app$/i,
+];
+
+export const isExplicitlyApprovedPreviewOrigin = (
+  origin: string,
+  extraPatterns: RegExp[] = []
+): boolean => {
+  const normalized = normalizeOrigin(origin);
+  if (!normalized) return false;
+  return [...APPROVED_VERCEL_PREVIEW_PATTERNS, ...extraPatterns].some((re) => re.test(normalized));
 };
 
 export interface CreateAppOptions {
@@ -63,7 +93,7 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   app.set('trust proxy', 1);
 
-  // Security headers compatible with Vite / AI Studio iframe embedding
+  // Security headers compatible with Vite / AI Studio iframe embedding and cross-origin API calls
   app.use(
     helmet({
       contentSecurityPolicy: false,
@@ -73,10 +103,16 @@ export async function createApp(options: CreateAppOptions = {}) {
     })
   );
 
+  const previewWildcardPatterns = [process.env.ALLOWED_ORIGINS, process.env.VERCEL_PREVIEW_ORIGINS]
+    .flatMap((raw) => (raw ? raw.split(',') : []))
+    .map((part) => compileOriginWildcardPattern(part))
+    .filter((item): item is RegExp => Boolean(item));
+
   const allowedOrigins = Array.from(
     new Set([
       ...parseAllowedOrigins([
         'https://univexa-2026-two.vercel.app',
+        'https://univexa-2026-hajiras-projects-2bc34f9f.vercel.app',
         process.env.APP_URL,
         process.env.ALLOWED_ORIGINS,
         process.env.VERCEL_PREVIEW_ORIGINS,
@@ -105,7 +141,11 @@ export async function createApp(options: CreateAppOptions = {}) {
       }
 
       const normalized = normalizeOrigin(origin);
-      if (normalized && allowedOrigins.includes(normalized)) {
+      if (
+        normalized &&
+        (allowedOrigins.includes(normalized) ||
+          isExplicitlyApprovedPreviewOrigin(normalized, previewWildcardPatterns))
+      ) {
         callback(null, true);
         return;
       }

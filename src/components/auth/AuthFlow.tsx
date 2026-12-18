@@ -47,7 +47,7 @@ const ROLE_META: Record<
     label: 'College',
     loginTitle: 'College Login',
     registerTitle: 'Register Institution',
-    idLabel: 'Official College Email or AISHE ID',
+    idLabel: 'Official College Email',
     idPlaceholder: 'office@college.edu.in',
     heroHeadline: 'Stronger Colleges, Bigger Impact',
     heroSub: 'Manage authorized staff, publish official hackathons, and track campus engagement.',
@@ -58,7 +58,7 @@ const ROLE_META: Record<
     label: 'Staff',
     loginTitle: 'Staff Login',
     registerTitle: 'Faculty Registration',
-    idLabel: 'Faculty Email or Staff ID',
+    idLabel: 'Faculty Email',
     idPlaceholder: 'faculty@college.edu.in',
     heroHeadline: 'Mentor Classes With Clarity',
     heroSub: 'Manage students class-wise, upload verified materials, and monitor placement readiness.',
@@ -82,11 +82,12 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const {
     selectedAuthRole,
     setSelectedAuthRole,
-    collegeProfile,
     publicColleges,
     bootstrapWorkspace,
     setManualAuthInFlight,
     setSuppressSignOutRedirect,
+    isPasswordRecovery,
+    setIsPasswordRecovery,
     authError,
     setAuthError,
     navigateTo,
@@ -97,6 +98,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
   const [usn, setUsn] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [collegeName, setCollegeName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -111,7 +114,7 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
 
   useEffect(() => {
     setErrorMsg('');
-  }, [mode, selectedAuthRole]);
+  }, [mode, selectedAuthRole, isPasswordRecovery]);
 
   useEffect(() => {
     if (selectedAuthRole === 'admin' && mode === 'register') {
@@ -141,9 +144,8 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
     }
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const identifier = email.trim();
-    const allowsIdInstead = selectedAuthRole === 'college' || selectedAuthRole === 'staff';
 
-    if (identifier && !allowsIdInstead && !emailPattern.test(identifier)) {
+    if (identifier && !emailPattern.test(identifier)) {
       setErrorMsg('Please enter a valid email address.');
       return;
     }
@@ -172,13 +174,21 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setErrorMsg('Please provide your full name.');
       return;
     }
-    if (
-      selectedAuthRole === 'college' &&
-      !collegeName.trim() &&
-      (mode === 'register' || !collegeProfile.name.trim())
-    ) {
+    if (selectedAuthRole === 'college' && mode === 'register' && !collegeName.trim()) {
       setErrorMsg('Please enter your College / Institution Name.');
       return;
+    }
+
+    try {
+      if (rememberMe) {
+        localStorage.removeItem('univexa_ephemeral_session');
+        sessionStorage.removeItem('univexa_tab_alive');
+      } else {
+        localStorage.setItem('univexa_ephemeral_session', '1');
+        sessionStorage.setItem('univexa_tab_alive', '1');
+      }
+    } catch {
+      // Ignore storage restrictions
     }
 
     setIsLoading(true);
@@ -332,6 +342,18 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
           navigateTo('login', { role: 'college' });
           return;
         }
+
+        if (selectedAuthRole === 'staff' && onboarding.membershipStatus === 'Pending') {
+          setSuppressSignOutRedirect(true);
+          await supabase.auth.signOut();
+          const msg =
+            onboarding.message ||
+            'Faculty registration submitted. Your College Portal administrator must authorize your email before Staff Portal login is enabled.';
+          setInfoMsg(msg);
+          notify(msg);
+          navigateTo('login', { role: 'staff' });
+          return;
+        }
       } catch (onboardingErr) {
         setSuppressSignOutRedirect(true);
         await supabase.auth.signOut();
@@ -450,6 +472,119 @@ export const AuthFlow: React.FC<{ mode: 'select' | 'login' | 'register' }> = ({ 
       setIsLoading(false);
     }
   };
+
+  const handlePasswordRecoverySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    const trimmed = newPassword.trim();
+    if (trimmed.length < 8) {
+      setErrorMsg('Password must consist of at least 8 characters.');
+      return;
+    }
+    if (!/[^a-zA-Z0-9\s]/.test(trimmed)) {
+      setErrorMsg('Password must contain at least one special character (e.g. @, #, $, %, etc.).');
+      return;
+    }
+    if (trimmed !== confirmNewPassword.trim()) {
+      setErrorMsg('Passwords do not match.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: trimmed });
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+      setIsPasswordRecovery(false);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setSuppressSignOutRedirect(true);
+      await supabase.auth.signOut().catch(() => {});
+      const okMsg = 'Your password has been updated. Please sign in with your new password.';
+      setInfoMsg(okMsg);
+      notify(okMsg);
+      navigateTo('login', { role: selectedAuthRole });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  if (isPasswordRecovery) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-sm">
+          <div className="flex flex-col items-center text-center">
+            <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
+            <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">Set New Password</h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Create a strong new password for your Univexa account.
+            </p>
+          </div>
+
+          <form onSubmit={handlePasswordRecoverySubmit} className="mt-6 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Min. 8 chars & 1 special character"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Confirm New Password
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {isLoading && (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              )}
+              Update Password
+            </button>
+          </form>
+
+          {displayError && (
+            <p className="mt-3 text-center text-xs font-medium text-rose-600" role="alert">
+              {displayError}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (mode === 'select') {
     return (

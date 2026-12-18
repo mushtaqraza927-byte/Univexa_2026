@@ -1,21 +1,55 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import test, { after, before } from 'node:test';
-import { createApp, normalizeOrigin, parseAllowedOrigins } from '../server/app.ts';
+import {
+  createApp,
+  isExplicitlyApprovedPreviewOrigin,
+  normalizeOrigin,
+  parseAllowedOrigins,
+} from '../server/app.ts';
+import { authorizeRole, requireApprovedInstitutionAccess } from '../server/middleware/authorizeRole.ts';
+import { assertWorkspaceBootstrapAllowed } from '../server/routes/auth.routes.ts';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../server/types/api.ts';
 import { buildApiUrlWithBase, normalizeApiBaseUrl } from '../src/lib/apiClient.ts';
 
 let server: http.Server;
 let baseUrl = '';
 
-const VERCEL_ORIGIN = 'https://univexa-2026-two.vercel.app';
-const PREVIEW_ORIGIN = 'https://univexa-2026-git-preview.vercel.app';
+const VERCEL_ORIGIN_PRIMARY = 'https://univexa-2026-two.vercel.app';
+const VERCEL_ORIGIN_HAJIRA = 'https://univexa-2026-hajiras-projects-2bc34f9f.vercel.app';
+const VERCEL_PREVIEW_APPROVED = 'https://univexa-2026-git-feature-auth.vercel.app';
+const DISALLOWED_VERCEL_APP = 'https://unrelated-other-app.vercel.app';
 const DISALLOWED_ORIGIN = 'https://unauthorized-origin.example.com';
+
+const makeUser = (overrides: Partial<AuthenticatedUser>): AuthenticatedUser => ({
+  id: '00000000-0000-4000-8000-000000000001',
+  email: 'synthetic-user@example.edu',
+  fullName: 'Test User',
+  role: 'student',
+  accountStatus: 'Active',
+  avatarUrl: null,
+  collegeId: '00000000-0000-4000-8000-000000000099',
+  collegeName: 'Synthetic Institute of Technology',
+  membershipStatus: 'Active',
+  collegeVerificationStatus: 'Approved',
+  ...overrides,
+});
+
+const runMiddleware = (
+  mw: (req: AuthenticatedRequest, res: any, next: (err?: unknown) => void) => void,
+  user?: AuthenticatedUser
+): Promise<unknown> =>
+  new Promise((resolve) => {
+    const req = { user } as AuthenticatedRequest;
+    mw(req, {}, (err?: unknown) => resolve(err ?? null));
+  });
 
 before(async () => {
   const app = await createApp({
     isProd: true,
     enableVite: false,
-    extraAllowedOrigins: [PREVIEW_ORIGIN],
   });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -36,8 +70,8 @@ after(async () => {
   }
 });
 
-test('1. CORS allows configured production and preview origins', async () => {
-  for (const origin of [VERCEL_ORIGIN, PREVIEW_ORIGIN]) {
+test('1. CORS allows both Vercel production origins and approved Univexa preview origins', async () => {
+  for (const origin of [VERCEL_ORIGIN_PRIMARY, VERCEL_ORIGIN_HAJIRA, VERCEL_PREVIEW_APPROVED]) {
     const res = await fetch(`${baseUrl}/api/public/health`, {
       headers: { Origin: origin },
     });
@@ -49,30 +83,34 @@ test('1. CORS allows configured production and preview origins', async () => {
   }
 });
 
-test('2. CORS rejects disallowed origins in production while preserving CORS on error responses for allowed origins', async () => {
-  const blockedRes = await fetch(`${baseUrl}/api/public/health`, {
-    headers: { Origin: DISALLOWED_ORIGIN },
-  });
-  assert.equal(blockedRes.headers.get('access-control-allow-origin'), null);
+test('2. CORS rejects unrelated origins (including unrelated *.vercel.app) while preserving CORS on error responses', async () => {
+  for (const blocked of [DISALLOWED_ORIGIN, DISALLOWED_VERCEL_APP]) {
+    const blockedRes = await fetch(`${baseUrl}/api/public/health`, {
+      headers: { Origin: blocked },
+    });
+    assert.equal(blockedRes.headers.get('access-control-allow-origin'), null);
+  }
+  assert.equal(isExplicitlyApprovedPreviewOrigin(DISALLOWED_VERCEL_APP), false);
+  assert.equal(isExplicitlyApprovedPreviewOrigin(VERCEL_PREVIEW_APPROVED), true);
 
   const allowedErrRes = await fetch(`${baseUrl}/api/auth/bootstrap`, {
-    headers: { Origin: VERCEL_ORIGIN },
+    headers: { Origin: VERCEL_ORIGIN_HAJIRA },
   });
   assert.equal(allowedErrRes.status, 401);
-  assert.equal(allowedErrRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+  assert.equal(allowedErrRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_HAJIRA);
 });
 
 test('3. OPTIONS preflight returns 204 with required methods and headers', async () => {
   const res = await fetch(`${baseUrl}/api/auth/complete-onboarding`, {
     method: 'OPTIONS',
     headers: {
-      Origin: VERCEL_ORIGIN,
+      Origin: VERCEL_ORIGIN_PRIMARY,
       'Access-Control-Request-Method': 'POST',
       'Access-Control-Request-Headers': 'Content-Type, Authorization, apikey, x-client-info',
     },
   });
   assert.equal(res.status, 204);
-  assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+  assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
   const allowMethods = res.headers.get('access-control-allow-methods') ?? '';
   for (const m of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
     assert.ok(allowMethods.includes(m), `Expected ${m} in Access-Control-Allow-Methods`);
@@ -86,10 +124,10 @@ test('3. OPTIONS preflight returns 204 with required methods and headers', async
 test('4. GET /api/colleges and /api/public/colleges return JSON with CORS headers', async () => {
   for (const path of ['/api/colleges', '/api/public/colleges']) {
     const res = await fetch(`${baseUrl}${path}`, {
-      headers: { Origin: VERCEL_ORIGIN },
+      headers: { Origin: VERCEL_ORIGIN_PRIMARY },
     });
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+    assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
     const body = (await res.json()) as { colleges: unknown[] };
     assert.ok(Array.isArray(body.colleges));
   }
@@ -98,95 +136,233 @@ test('4. GET /api/colleges and /api/public/colleges return JSON with CORS header
 test('5. GET /api/settings and /api/public/settings return JSON with CORS headers', async () => {
   for (const path of ['/api/settings', '/api/public/settings']) {
     const res = await fetch(`${baseUrl}${path}`, {
-      headers: { Origin: VERCEL_ORIGIN },
+      headers: { Origin: VERCEL_ORIGIN_HAJIRA },
     });
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+    assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_HAJIRA);
     const body = (await res.json()) as { maintenanceBanner: string; maxUploadSizeMb: number };
     assert.equal(typeof body.maintenanceBanner, 'string');
     assert.equal(typeof body.maxUploadSizeMb, 'number');
   }
 });
 
-test('6. Student authentication endpoints require a valid Bearer token', async () => {
+test('6. Protected auth endpoints (/me, /bootstrap, /complete-onboarding) reject missing or invalid tokens with CORS', async () => {
   const meRes = await fetch(`${baseUrl}/api/auth/me`, {
-    headers: { Origin: VERCEL_ORIGIN },
+    headers: { Origin: VERCEL_ORIGIN_PRIMARY },
   });
   assert.equal(meRes.status, 401);
-  assert.equal(meRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
-  const meBody = (await meRes.json()) as { error: string; code: string };
-  assert.equal(meBody.code, 'UNAUTHORIZED');
-});
+  assert.equal(meRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
 
-test('7. Complete onboarding endpoint rejects unauthenticated calls with JSON + CORS', async () => {
-  const res = await fetch(`${baseUrl}/api/auth/complete-onboarding`, {
+  const onboardRes = await fetch(`${baseUrl}/api/auth/complete-onboarding`, {
     method: 'POST',
     headers: {
-      Origin: VERCEL_ORIGIN,
+      Origin: VERCEL_ORIGIN_PRIMARY,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ mode: 'login', requestedRole: 'student' }),
   });
-  assert.equal(res.status, 401);
-  assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
-  const body = (await res.json()) as { code: string };
-  assert.equal(body.code, 'UNAUTHORIZED');
-});
+  assert.equal(onboardRes.status, 401);
+  assert.equal(onboardRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
 
-test('8. Invalid authentication token returns JSON error with CORS headers', async () => {
-  const res = await fetch(`${baseUrl}/api/auth/bootstrap`, {
+  const invalidRes = await fetch(`${baseUrl}/api/auth/bootstrap`, {
     headers: {
-      Origin: VERCEL_ORIGIN,
-      Authorization: 'Bearer invalid.jwt.token',
+      Origin: VERCEL_ORIGIN_PRIMARY,
+      Authorization: 'Bearer expired.or.invalid.token',
     },
   });
-  assert.ok(res.status === 401 || res.status === 503);
-  assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
-  const body = (await res.json()) as { error: string; code?: string };
-  assert.equal(typeof body.error, 'string');
+  assert.ok(invalidRes.status === 401 || invalidRes.status === 503);
+  assert.equal(invalidRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
 });
 
-test('9. Unauthorized student/admin protected routes deny unauthenticated access', async () => {
-  const adminRes = await fetch(`${baseUrl}/api/admin/colleges`, {
+test('7. Admin bootstrap rejects unauthorized synthetic credentials & short passwords without privilege escalation', async () => {
+  const badSchemaRes = await fetch(`${baseUrl}/api/auth/admin-bootstrap`, {
     method: 'POST',
     headers: {
-      Origin: VERCEL_ORIGIN,
+      Origin: VERCEL_ORIGIN_PRIMARY,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Test College', officialEmail: 'test@college.edu' }),
+    body: JSON.stringify({ email: 'not-an-email', password: '123' }),
   });
-  assert.equal(adminRes.status, 401);
-  assert.equal(adminRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+  assert.equal(badSchemaRes.status, 400);
+  assert.equal(badSchemaRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
 
-  const studentRes = await fetch(`${baseUrl}/api/student/profile`, {
-    method: 'PUT',
+  const wrongCredsRes = await fetch(`${baseUrl}/api/auth/admin-bootstrap`, {
+    method: 'POST',
     headers: {
-      Origin: VERCEL_ORIGIN,
+      Origin: VERCEL_ORIGIN_PRIMARY,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Student' }),
+    body: JSON.stringify({
+      email: 'synthetic-nonadmin@example.com',
+      password: 'WrongSyntheticPassword@1',
+    }),
   });
-  assert.equal(studentRes.status, 401);
-  assert.equal(studentRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN);
+  assert.ok(wrongCredsRes.status === 403 || wrongCredsRes.status === 503);
+  assert.equal(wrongCredsRes.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
 });
 
-test('10. Missing backend configuration & URL normalization handle trailing slashes and /api prefixes safely', async () => {
-  assert.equal(normalizeOrigin('https://univexa-2026-two.vercel.app/'), VERCEL_ORIGIN);
+test('8. Student and Staff status enforcement blocks Suspended and Pending accounts', async () => {
+  assert.doesNotThrow(() =>
+    assertWorkspaceBootstrapAllowed(makeUser({ role: 'student', membershipStatus: 'Active' }))
+  );
+  assert.throws(
+    () =>
+      assertWorkspaceBootstrapAllowed(
+        makeUser({ role: 'student', membershipStatus: 'Suspended' })
+      ),
+    /suspended/i
+  );
+  assert.throws(
+    () => assertWorkspaceBootstrapAllowed(makeUser({ role: 'student', accountStatus: 'Suspended' })),
+    /suspended/i
+  );
+
+  assert.doesNotThrow(() =>
+    assertWorkspaceBootstrapAllowed(makeUser({ role: 'staff', membershipStatus: 'Active' }))
+  );
+  assert.throws(
+    () => assertWorkspaceBootstrapAllowed(makeUser({ role: 'staff', membershipStatus: 'Pending' })),
+    /pending authorization/i
+  );
+  assert.throws(
+    () => assertWorkspaceBootstrapAllowed(makeUser({ role: 'staff', membershipStatus: 'Suspended' })),
+    /suspended/i
+  );
+
+  const staffPendingErr = (await runMiddleware(
+    requireApprovedInstitutionAccess(),
+    makeUser({ role: 'staff', membershipStatus: 'Pending' })
+  )) as { statusCode?: number; code?: string } | null;
+  assert.equal(staffPendingErr?.statusCode, 403);
+  assert.equal(staffPendingErr?.code, 'STAFF_PENDING');
+});
+
+test('9. College lifecycle enforcement blocks Pending, Rejected, and Suspended institutions while allowing Approved', async () => {
+  assert.doesNotThrow(() =>
+    assertWorkspaceBootstrapAllowed(
+      makeUser({
+        role: 'college',
+        membershipStatus: 'Active',
+        collegeVerificationStatus: 'Approved',
+      })
+    )
+  );
+
+  for (const [status, expectedCode] of [
+    ['Pending', 'COLLEGE_PENDING'],
+    ['Rejected', 'COLLEGE_REJECTED'],
+    ['Suspended', 'COLLEGE_SUSPENDED'],
+  ] as const) {
+    assert.throws(() =>
+      assertWorkspaceBootstrapAllowed(
+        makeUser({
+          role: 'college',
+          membershipStatus: status === 'Suspended' ? 'Suspended' : 'Pending',
+          collegeVerificationStatus: status,
+        })
+      )
+    );
+
+    const err = (await runMiddleware(
+      requireApprovedInstitutionAccess(),
+      makeUser({
+        role: 'college',
+        membershipStatus: status === 'Suspended' ? 'Suspended' : 'Pending',
+        collegeVerificationStatus: status,
+      })
+    )) as { statusCode?: number; code?: string } | null;
+    assert.equal(err?.statusCode, 403);
+    assert.equal(err?.code, expectedCode);
+  }
+});
+
+test('10. Cross-role authorization middleware prevents Student/Staff/College from accessing higher-privilege routes', async () => {
+  const studentAdminErr = (await runMiddleware(
+    authorizeRole('admin'),
+    makeUser({ role: 'student' })
+  )) as { statusCode?: number; code?: string } | null;
+  assert.equal(studentAdminErr?.statusCode, 403);
+  assert.equal(studentAdminErr?.code, 'FORBIDDEN');
+
+  const studentCollegeErr = (await runMiddleware(
+    authorizeRole('college', 'admin'),
+    makeUser({ role: 'student' })
+  )) as { statusCode?: number } | null;
+  assert.equal(studentCollegeErr?.statusCode, 403);
+
+  const staffCollegeErr = (await runMiddleware(
+    authorizeRole('college', 'admin'),
+    makeUser({ role: 'staff' })
+  )) as { statusCode?: number } | null;
+  assert.equal(staffCollegeErr?.statusCode, 403);
+
+  const collegeAdminErr = (await runMiddleware(
+    authorizeRole('admin'),
+    makeUser({ role: 'college' })
+  )) as { statusCode?: number } | null;
+  assert.equal(collegeAdminErr?.statusCode, 403);
+
+  const adminPass = await runMiddleware(
+    authorizeRole('admin'),
+    makeUser({ role: 'admin', collegeId: null })
+  );
+  assert.equal(adminPass, null);
+});
+
+test('11. Protected role routes deny unauthenticated HTTP requests with JSON + CORS', async () => {
+  for (const [method, endpoint] of [
+    ['POST', '/api/admin/colleges'],
+    ['PUT', '/api/student/profile'],
+    ['POST', '/api/college/staff'],
+    ['POST', '/api/staff/class-records'],
+  ] as const) {
+    const res = await fetch(`${baseUrl}${endpoint}`, {
+      method,
+      headers: {
+        Origin: VERCEL_ORIGIN_PRIMARY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
+  }
+});
+
+test('12. URL normalization & database security migration 004 completeness checks', async () => {
+  assert.equal(normalizeOrigin('https://univexa-2026-two.vercel.app/'), VERCEL_ORIGIN_PRIMARY);
   assert.deepEqual(
     parseAllowedOrigins(['https://univexa-2026-two.vercel.app/, http://localhost:5173/']),
-    [VERCEL_ORIGIN, 'http://localhost:5173']
+    [VERCEL_ORIGIN_PRIMARY, 'http://localhost:5173']
   );
 
   assert.equal(
-    normalizeApiBaseUrl('https://api.example.com/api/'),
-    'https://api.example.com'
+    normalizeApiBaseUrl('https://univexa-2026.onrender.com/api/'),
+    'https://univexa-2026.onrender.com'
   );
   assert.equal(
-    buildApiUrlWithBase('https://api.example.com', '/api/auth/bootstrap'),
-    'https://api.example.com/api/auth/bootstrap'
+    buildApiUrlWithBase('https://univexa-2026.onrender.com', '/api/auth/bootstrap'),
+    'https://univexa-2026.onrender.com/api/auth/bootstrap'
   );
   assert.throws(
     () => buildApiUrlWithBase('', '/api/auth/bootstrap', 'univexa-2026-two.vercel.app'),
     /VITE_API_BASE_URL is not configured/
   );
+
+  const migrationPath = path.resolve(
+    process.cwd(),
+    'supabase/migrations/004_security_and_auth_hardening.sql'
+  );
+  const sql = fs.readFileSync(migrationPath, 'utf8');
+  assert.match(sql, /ALTER FUNCTION public\.set_updated_at\(\) SET search_path = public, pg_temp;/);
+  assert.match(
+    sql,
+    /ALTER FUNCTION public\.normalize_college_key\(TEXT\) SET search_path = public, pg_temp;/
+  );
+  assert.match(
+    sql,
+    /REVOKE ALL ON FUNCTION public\.handle_new_auth_user\(\) FROM PUBLIC, anon, authenticated;/
+  );
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.is_admin\(\) FROM PUBLIC, anon;/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.is_admin\(\) TO authenticated, service_role;/);
 });

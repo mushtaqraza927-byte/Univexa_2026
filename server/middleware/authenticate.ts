@@ -32,10 +32,11 @@ const hydrateAuthenticatedUser = async (userId: string, fallbackEmail: string): 
   let collegeId: string | null = null;
   let collegeName = '';
   let membershipStatus: string | null = null;
+  let collegeVerificationStatus: string | null = null;
 
   const { data: membership } = await supabase
     .from('college_memberships')
-    .select('college_id, status, colleges(college_name)')
+    .select('college_id, status, colleges(college_name, verification_status)')
     .eq('user_id', userId)
     .order('approved_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
@@ -45,9 +46,15 @@ const hydrateAuthenticatedUser = async (userId: string, fallbackEmail: string): 
   if (membership) {
     collegeId = membership.college_id;
     membershipStatus = membership.status;
-    const relCollege = membership.colleges as unknown as { college_name?: string } | null;
+    const relCollege = membership.colleges as unknown as {
+      college_name?: string;
+      verification_status?: string;
+    } | null;
     if (relCollege?.college_name) {
       collegeName = relCollege.college_name;
+    }
+    if (relCollege?.verification_status) {
+      collegeVerificationStatus = relCollege.verification_status;
     }
   }
 
@@ -73,6 +80,15 @@ const hydrateAuthenticatedUser = async (userId: string, fallbackEmail: string): 
     }
   }
 
+  if (collegeId && !collegeVerificationStatus) {
+    const { data: colRow } = await supabase
+      .from('colleges')
+      .select('verification_status')
+      .eq('id', collegeId)
+      .maybeSingle();
+    collegeVerificationStatus = colRow?.verification_status ?? null;
+  }
+
   return {
     id: userId,
     email: profile?.email || fallbackEmail,
@@ -83,6 +99,7 @@ const hydrateAuthenticatedUser = async (userId: string, fallbackEmail: string): 
     collegeId,
     collegeName,
     membershipStatus,
+    collegeVerificationStatus,
   };
 };
 

@@ -6,10 +6,63 @@ import { asyncHandler } from '../middleware/errorHandler.ts';
 import { authRateLimiter } from '../middleware/rateLimiter.ts';
 import { validateBody } from '../middleware/validateRequest.ts';
 import { buildWorkspaceBootstrap } from '../services/bootstrapService.ts';
-import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
+import { ApiError, type AuthenticatedRequest, type AuthenticatedUser } from '../types/api.ts';
 import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
+
+export const assertWorkspaceBootstrapAllowed = (user: AuthenticatedUser): void => {
+  if (user.accountStatus === 'Suspended') {
+    throw new ApiError(403, 'Your account has been suspended by an administrator.', 'ACCOUNT_SUSPENDED');
+  }
+  if (user.role === 'admin') return;
+
+  if (user.role === 'college') {
+    if (!user.collegeId) {
+      throw new ApiError(403, 'Institution registration is incomplete or awaiting approval.', 'COLLEGE_REQUIRED');
+    }
+    if (user.collegeVerificationStatus === 'Suspended') {
+      throw new ApiError(403, 'This institution account is currently suspended by Admin.', 'COLLEGE_SUSPENDED');
+    }
+    if (user.collegeVerificationStatus === 'Rejected') {
+      throw new ApiError(403, 'This institution verification request was rejected.', 'COLLEGE_REJECTED');
+    }
+    if (user.collegeVerificationStatus !== 'Approved' || user.membershipStatus !== 'Active') {
+      throw new ApiError(403, 'Your institution registration is pending Admin approval.', 'COLLEGE_PENDING');
+    }
+    return;
+  }
+
+  if (user.role === 'staff') {
+    if (user.membershipStatus === 'Suspended') {
+      throw new ApiError(403, 'Your faculty access has been suspended by your institution.', 'STAFF_SUSPENDED');
+    }
+    if (user.membershipStatus !== 'Active') {
+      throw new ApiError(
+        403,
+        'Your faculty registration is pending authorization from your College Portal administrator.',
+        'STAFF_PENDING'
+      );
+    }
+    if (user.collegeVerificationStatus === 'Suspended' || user.collegeVerificationStatus === 'Rejected') {
+      throw new ApiError(403, 'Your associated institution is currently inactive.', 'COLLEGE_INACTIVE');
+    }
+    return;
+  }
+
+  if (user.role === 'student') {
+    if (user.membershipStatus === 'Suspended' || user.membershipStatus === 'Rejected') {
+      throw new ApiError(
+        403,
+        'Your student membership for this institution has been suspended.',
+        'MEMBERSHIP_SUSPENDED'
+      );
+    }
+    if (user.collegeVerificationStatus === 'Suspended') {
+      throw new ApiError(403, 'Your institution account is currently suspended.', 'COLLEGE_SUSPENDED');
+    }
+  }
+};
 
 const safeSecretEquals = (a: string, b: string): boolean => {
   const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
@@ -46,6 +99,7 @@ router.get(
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.');
+    assertWorkspaceBootstrapAllowed(req.user);
     const state = await buildWorkspaceBootstrap(req.user);
     res.json(state);
   })
@@ -258,6 +312,29 @@ router.post(
       return;
     }
 
+    // Prevent cross-role profile overwrites when an account with a distinct role logs in via the wrong portal
+    if (user.role === 'admin') {
+      throw new ApiError(
+        403,
+        'This account is registered as Platform Admin. Please sign in through the Admin Panel.',
+        'ROLE_MISMATCH'
+      );
+    }
+
+    if (body.mode === 'login' && user.role !== effectiveRole) {
+      const roleLabel =
+        user.role === 'college'
+          ? 'College'
+          : user.role === 'staff'
+          ? 'Staff'
+          : 'Student';
+      throw new ApiError(
+        403,
+        `This account is registered as ${roleLabel}. Please use the ${roleLabel} Login portal.`,
+        'ROLE_MISMATCH'
+      );
+    }
+
     const normInputCollege = normalizeCollegeName(effectiveCollegeInput);
 
     const findCollegeByInput = () => {
@@ -411,6 +488,13 @@ router.post(
         ? collegeList.find((c) => c.id === activeAllowlist.college_id)
         : findCollegeByInput();
 
+      if (matchedCol?.verification_status === 'Suspended') {
+        throw new ApiError(403, 'This institution account is currently suspended by Admin.');
+      }
+      if (matchedCol?.verification_status === 'Rejected') {
+        throw new ApiError(403, 'This institution verification request was rejected.');
+      }
+
       if (body.mode === 'register' && !activeAllowlist && !matchedCol) {
         throw new ApiError(
           400,
@@ -445,11 +529,17 @@ router.post(
         { onConflict: 'user_id' }
       );
 
-      res.json({
+      res.status(membershipStatus === 'Pending' ? 201 : 200).json({
         ok: true,
         role: 'staff',
         collegeId: matchedCol?.id ?? null,
         membershipStatus,
+        ...(membershipStatus === 'Pending'
+          ? {
+              message:
+                'Faculty registration submitted. Your College Portal administrator must authorize your email before Staff Portal login is enabled.',
+            }
+          : {}),
       });
       return;
     }
@@ -483,6 +573,10 @@ router.post(
       ? collegeList.find((c) => c.id === activeStuAllow.college_id)
       : findCollegeByInput();
 
+    if (matchedCol?.verification_status === 'Suspended') {
+      throw new ApiError(403, 'This institution account is currently suspended by Admin.');
+    }
+
     if (body.mode === 'login' && !activeStuAllow && metaRequestedRole !== 'student') {
       const { data: existingStuProf } = await supabase
         .from('student_profiles')
@@ -493,6 +587,26 @@ router.post(
       // Allow any already-authenticated non-suspended student (including Google OAuth / pre-existing accounts)
       if (!existingStuProf && !matchedCol && user.role !== 'student') {
         throw new ApiError(403, 'You are not authorized by your institution yet.');
+      }
+    }
+
+    if (matchedCol) {
+      const { data: existingStuMembership } = await supabase
+        .from('college_memberships')
+        .select('status')
+        .eq('user_id', user.id)
+        .eq('college_id', matchedCol.id)
+        .maybeSingle();
+
+      if (
+        existingStuMembership?.status === 'Suspended' ||
+        existingStuMembership?.status === 'Rejected'
+      ) {
+        throw new ApiError(
+          403,
+          'Your student membership for this institution has been suspended.',
+          'MEMBERSHIP_SUSPENDED'
+        );
       }
     }
 

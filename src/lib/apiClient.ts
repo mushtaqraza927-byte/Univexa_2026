@@ -52,6 +52,26 @@ export const getAccessToken = async (): Promise<string | null> => {
   }
 };
 
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+export const onSessionExpired = (listener: SessionExpiredListener): (() => void) => {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+};
+
+const notifySessionExpired = () => {
+  for (const listener of sessionExpiredListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+};
+
 export class ApiClientError extends Error {
   status: number;
   code?: string;
@@ -75,24 +95,50 @@ export async function apiFetch<T = unknown>(
     mergedHeaders.set('Content-Type', 'application/json');
   }
 
+  let usedToken: string | null = null;
   if (!skipAuth) {
-    const token = accessToken || (await getAccessToken());
-    if (token) {
-      mergedHeaders.set('Authorization', `Bearer ${token}`);
+    usedToken = accessToken || (await getAccessToken());
+    if (usedToken) {
+      mergedHeaders.set('Authorization', `Bearer ${usedToken}`);
     }
   }
 
   const targetUrl = buildApiUrl(path);
 
-  let response: Response;
-  try {
-    response = await fetch(targetUrl, {
-      ...rest,
-      headers: mergedHeaders,
-    });
-  } catch (networkErr) {
-    const detail = networkErr instanceof Error ? networkErr.message : 'Network error';
-    throw new Error(`Unable to reach backend server (${detail}).`);
+  const executeFetch = async (requestHeaders: Headers): Promise<Response> => {
+    try {
+      return await fetch(targetUrl, {
+        ...rest,
+        headers: requestHeaders,
+      });
+    } catch (networkErr) {
+      const detail = networkErr instanceof Error ? networkErr.message : 'Network error';
+      throw new Error(`Unable to reach backend server (${detail}).`);
+    }
+  };
+
+  let response = await executeFetch(mergedHeaders);
+
+  if (response.status === 401 && !skipAuth && !accessToken && isSupabaseConfigured) {
+    try {
+      const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+      const freshToken = refreshData?.session?.access_token ?? null;
+      if (!refreshErr && freshToken && freshToken !== usedToken) {
+        const retryHeaders = new Headers(mergedHeaders);
+        retryHeaders.set('Authorization', `Bearer ${freshToken}`);
+        response = await executeFetch(retryHeaders);
+      } else if (usedToken) {
+        notifySessionExpired();
+      }
+    } catch {
+      if (usedToken) {
+        notifySessionExpired();
+      }
+    }
+  }
+
+  if (response.status === 401 && !skipAuth && usedToken) {
+    notifySessionExpired();
   }
 
   const rawText = await response.text().catch(() => '');

@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.ts';
-import { authorizeRole } from '../middleware/authorizeRole.ts';
+import { authorizeRole, requireApprovedInstitutionAccess } from '../middleware/authorizeRole.ts';
 import { asyncHandler } from '../middleware/errorHandler.ts';
 import { validateBody } from '../middleware/validateRequest.ts';
 import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
 import { getSupabaseAdmin } from '../utils/supabaseAdmin.ts';
 
 const router = Router();
-router.use(authenticate, authorizeRole('staff', 'college', 'admin'));
+router.use(authenticate, authorizeRole('staff', 'college', 'admin'), requireApprovedInstitutionAccess());
 
 const updateStaffProfileSchema = z.object({
   name: z.string().trim().max(150).optional(),

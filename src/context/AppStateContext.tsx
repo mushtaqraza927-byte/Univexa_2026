@@ -22,7 +22,7 @@ import {
   INITIAL_STUDY_MATERIALS,
   INITIAL_SUSPICIOUS_OPPORTUNITIES,
 } from '../data/seedData';
-import { apiFetch, dataUrlToFile, uploadSignedFile } from '../lib/apiClient';
+import { apiFetch, dataUrlToFile, onSessionExpired, uploadSignedFile } from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../supabaseClient.js';
 import {
   ActivityLogEntry,
@@ -54,6 +54,8 @@ import {
 const LEGACY_STORAGE_KEY = 'univexa_frontend_state_v1';
 const STORAGE_KEY = 'univexa_frontend_state_v2';
 const OAUTH_PENDING_ROLE_KEY = 'univexa_pending_oauth_role';
+const EPHEMERAL_SESSION_FLAG_KEY = 'univexa_ephemeral_session';
+const EPHEMERAL_TAB_ALIVE_KEY = 'univexa_tab_alive';
 
 export const getStudentIdentityKey = (profile: {
   id?: string;
@@ -178,6 +180,8 @@ interface NavSnapshot {
 interface AppContextValue extends WorkspaceState {
   currentUserId: string | null;
   authInitializing: boolean;
+  isPasswordRecovery: boolean;
+  setIsPasswordRecovery: (active: boolean) => void;
   authError: string | null;
   setAuthError: (err: string | null) => void;
   publicColleges: PublicCollegeItem[];
@@ -372,6 +376,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [state, setState] = useState<WorkspaceState>(createEmptyState);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authInitializing, setAuthInitializing] = useState<boolean>(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [publicColleges, setPublicColleges] = useState<PublicCollegeItem[]>([]);
   const [page, setPage] = useState<AppPage>('home');
@@ -678,10 +683,32 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         }
 
+        const hasRecoveryUrlParams =
+          typeof window !== 'undefined' &&
+          (window.location.hash.includes('type=recovery') ||
+            window.location.search.includes('type=recovery'));
+
         const hasOAuthUrlParams =
           typeof window !== 'undefined' &&
+          !hasRecoveryUrlParams &&
           (window.location.hash.includes('access_token') ||
             window.location.search.includes('code='));
+
+        try {
+          const wasEphemeral = localStorage.getItem(EPHEMERAL_SESSION_FLAG_KEY) === '1';
+          const tabAlive = sessionStorage.getItem(EPHEMERAL_TAB_ALIVE_KEY) === '1';
+          if (wasEphemeral && !tabAlive && !hasOAuthUrlParams && !hasRecoveryUrlParams) {
+            localStorage.removeItem(EPHEMERAL_SESSION_FLAG_KEY);
+            suppressSignOutRedirectRef.current = true;
+            await supabase.auth.signOut().catch(() => {});
+            return;
+          }
+          if (wasEphemeral) {
+            sessionStorage.setItem(EPHEMERAL_TAB_ALIVE_KEY, '1');
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
 
         const { data } = await supabase.auth.getSession();
         const session = data.session;
@@ -689,6 +716,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (oauthPromiseRef.current) {
             await oauthPromiseRef.current;
           }
+          return;
+        }
+
+        if (hasRecoveryUrlParams) {
+          setIsPasswordRecovery(true);
+          if (typeof window !== 'undefined' && window.history?.replaceState) {
+            try {
+              window.history.replaceState({}, '', window.location.pathname || '/');
+            } catch {
+              // Ignore history restrictions
+            }
+          }
+          setPage('login');
           return;
         }
 
@@ -700,21 +740,55 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     void hydrateFromSession();
 
-    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') {
-        const shouldRedirectHome =
-          !manualAuthInFlightRef.current &&
-          !suppressSignOutRedirectRef.current &&
-          currentNavRef.current.page === 'dashboard';
-        suppressSignOutRedirectRef.current = false;
+    const unsubscribeSessionExpired = onSessionExpired(() => {
+      if (cancelled || manualAuthInFlightRef.current) return;
+      if (currentNavRef.current.page === 'dashboard' || currentUserIdRef.current) {
+        suppressSignOutRedirectRef.current = true;
         setCurrentUserId(null);
         setActiveRole(null);
         setState(createEmptyState());
         setActiveDashboardTabState('overview');
-        if (shouldRedirectHome) {
-          setPage('home');
+        setAuthError('Your session has expired. Please sign in again.');
+        setPage('login');
+        void supabase.auth.signOut().catch(() => {});
+      }
+    });
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') {
+        return;
+      }
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+        setPage('login');
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        const wasOnDashboard = currentNavRef.current.page === 'dashboard';
+        const shouldRedirectToLogin =
+          !manualAuthInFlightRef.current &&
+          !suppressSignOutRedirectRef.current &&
+          wasOnDashboard;
+        suppressSignOutRedirectRef.current = false;
+        setIsPasswordRecovery(false);
+        setCurrentUserId(null);
+        setActiveRole(null);
+        setState(createEmptyState());
+        setActiveDashboardTabState('overview');
+        if (shouldRedirectToLogin) {
+          setAuthError('Your session has expired. Please sign in again.');
+          setPage('login');
         }
       } else if (event === 'SIGNED_IN' && session && !manualAuthInFlightRef.current) {
+        const isRecovery =
+          typeof window !== 'undefined' &&
+          (window.location.hash.includes('type=recovery') ||
+            window.location.search.includes('type=recovery'));
+        if (isRecovery) {
+          setIsPasswordRecovery(true);
+          setPage('login');
+          return;
+        }
         const isSameUserOnDashboard =
           Boolean(currentUserIdRef.current) &&
           currentUserIdRef.current === session.user?.id &&
@@ -731,16 +805,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           (window.location.hash.includes('access_token') ||
             window.location.search.includes('code='));
         void completeOAuthAndRedirect(session, hasOAuthUrlParams);
-      } else if (event === 'TOKEN_REFRESHED' && session) {
-        void bootstrapWorkspace({
-          redirectToDashboard: false,
-          accessToken: session.access_token,
-        });
+      } else if (event === 'TOKEN_REFRESHED' && session && !manualAuthInFlightRef.current) {
+        if (currentUserIdRef.current === session.user?.id) {
+          void bootstrapWorkspace({
+            redirectToDashboard: false,
+            accessToken: session.access_token,
+          });
+        }
       }
     });
 
     return () => {
       cancelled = true;
+      unsubscribeSessionExpired();
       authSub.subscription.unsubscribe();
     };
   }, [bootstrapWorkspace, notify, refreshPublicDirectory]);
@@ -894,8 +971,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const logout = async () => {
+    suppressSignOutRedirectRef.current = true;
     navHistoryRef.current = [];
     setNavHistory([]);
+    setIsPasswordRecovery(false);
+    setAuthError(null);
     setCurrentUserId(null);
     setActiveRole(null);
     setPage('home');
@@ -904,6 +984,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState(createEmptyState());
     try {
       sessionStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+      sessionStorage.removeItem(EPHEMERAL_TAB_ALIVE_KEY);
+    } catch {
+      // Ignore
+    }
+    try {
+      localStorage.removeItem(OAUTH_PENDING_ROLE_KEY);
+      localStorage.removeItem(EPHEMERAL_SESSION_FLAG_KEY);
     } catch {
       // Ignore
     }
@@ -2178,6 +2265,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...state,
         currentUserId,
         authInitializing,
+        isPasswordRecovery,
+        setIsPasswordRecovery,
         authError,
         setAuthError,
         publicColleges,

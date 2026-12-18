@@ -13,6 +13,7 @@ export interface AuthenticatedUser {
   collegeId: string | null;
   collegeName: string;
   membershipStatus: string | null;
+  collegeVerificationStatus?: string | null;
 }
 
 export interface AuthenticatedRequest extends Request {

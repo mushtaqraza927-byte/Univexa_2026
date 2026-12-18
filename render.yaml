@@ -14,7 +14,7 @@ services:
       - key: APP_URL
         value: https://univexa-2026-two.vercel.app
       - key: ALLOWED_ORIGINS
-        value: https://univexa-2026-two.vercel.app
+        value: https://univexa-2026-two.vercel.app,https://univexa-2026-hajiras-projects-2bc34f9f.vercel.app
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY
