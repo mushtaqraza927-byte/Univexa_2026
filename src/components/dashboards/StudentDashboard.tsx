@@ -3,11 +3,13 @@ import {
   BookOpen,
   Bot,
   Briefcase,
+  Building2,
   Calendar,
   CheckCircle2,
   Compass,
   ExternalLink,
   FolderKanban,
+  Globe,
   Home,
   Megaphone,
   Trash2,
@@ -21,7 +23,7 @@ import {
   normalizeSafeExternalUrl,
   useAppState,
 } from '../../context/AppStateContext';
-import { EventHackathon, SkillItem } from '../../types/univexa';
+import { EventHackathon, OpportunityScope, SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
@@ -103,6 +105,7 @@ export const StudentDashboard: React.FC = () => {
   ]);
 
   const [oppTab, setOppTab] = useState<'events' | 'placements'>('events');
+  const [oppScopeFilter, setOppScopeFilter] = useState<'All' | OpportunityScope>('All');
   const [activeFormEvent, setActiveFormEvent] = useState<EventHackathon | null>(null);
 
   const handleRegisterWithForm = (ev: EventHackathon) => {
@@ -122,25 +125,33 @@ export const StudentDashboard: React.FC = () => {
 
   const filteredEvents = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
-    return events.filter(
-      (ev) =>
+    return events.filter((ev) => {
+      const scope = ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College';
+      if (oppScopeFilter !== 'All' && scope !== oppScopeFilter) return false;
+      return (
         !q ||
         ev.title.toLowerCase().includes(q) ||
         ev.organizer.toLowerCase().includes(q) ||
-        ev.type.toLowerCase().includes(q)
-    );
-  }, [events, globalSearch]);
+        ev.type.toLowerCase().includes(q) ||
+        scope.toLowerCase().includes(q)
+      );
+    });
+  }, [events, globalSearch, oppScopeFilter]);
 
   const filteredPlacements = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
-    return placements.filter(
-      (pl) =>
+    return placements.filter((pl) => {
+      const scope = pl.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College';
+      if (oppScopeFilter !== 'All' && scope !== oppScopeFilter) return false;
+      return (
         !q ||
         pl.company.toLowerCase().includes(q) ||
         pl.role.toLowerCase().includes(q) ||
-        pl.location.toLowerCase().includes(q)
-    );
-  }, [placements, globalSearch]);
+        pl.location.toLowerCase().includes(q) ||
+        scope.toLowerCase().includes(q)
+      );
+    });
+  }, [placements, globalSearch, oppScopeFilter]);
 
   const normalizedStudentCollege = normalizeCollegeName(studentProfile.college);
   const collegeMatchedAnnouncements = useMemo(() => {
@@ -987,6 +998,22 @@ export const StudentDashboard: React.FC = () => {
                 Internships &amp; Placements ({filteredPlacements.length})
               </button>
             </div>
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+              {(['All', 'Inter-College', 'Intra-College'] as const).map((scopeOpt) => (
+                <button
+                  key={scopeOpt}
+                  type="button"
+                  onClick={() => setOppScopeFilter(scopeOpt)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    oppScopeFilter === scopeOpt
+                      ? 'bg-white text-slate-950 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {scopeOpt}
+                </button>
+              ))}
+            </div>
           </div>
 
           {oppTab === 'events' ? (
@@ -1003,15 +1030,32 @@ export const StudentDashboard: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {filteredEvents.map((ev) => {
                   const safeFormLink = normalizeSafeExternalUrl(ev.formLink);
+                  const scope = ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College';
                   return (
                     <div
                       key={ev.id}
                       className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
                     >
                       <div>
-                        <p className="text-xs font-medium text-slate-500">
-                          {ev.type} · {ev.date} · {ev.mode}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-slate-500">
+                            {ev.type} · {ev.date} · {ev.mode}
+                          </p>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                              scope === 'Intra-College'
+                                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                : 'border-blue-200 bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {scope === 'Intra-College' ? (
+                              <Building2 className="h-3 w-3" />
+                            ) : (
+                              <Globe className="h-3 w-3" />
+                            )}
+                            {scope}
+                          </span>
+                        </div>
                         <h3 className="mt-1 font-display text-base font-bold text-slate-950">
                           {ev.title}
                         </h3>
@@ -1083,18 +1127,34 @@ export const StudentDashboard: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredPlacements.map((pl) => (
+              {filteredPlacements.map((pl) => {
+                const scope = pl.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College';
+                return (
                 <div
                   key={pl.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5"
                 >
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-semibold text-slate-900">{pl.company}</span>
                       <span aria-hidden="true">·</span>
                       <span>{pl.type}</span>
                       <span aria-hidden="true">·</span>
                       <span>{pl.location}</span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                          scope === 'Intra-College'
+                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                            : 'border-blue-200 bg-blue-50 text-blue-700'
+                        }`}
+                      >
+                        {scope === 'Intra-College' ? (
+                          <Building2 className="h-3 w-3" />
+                        ) : (
+                          <Globe className="h-3 w-3" />
+                        )}
+                        {scope}
+                      </span>
                       {pl.verified && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -1129,7 +1189,8 @@ export const StudentDashboard: React.FC = () => {
                     {pl.applied ? 'Applied' : 'Apply with Profile'}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

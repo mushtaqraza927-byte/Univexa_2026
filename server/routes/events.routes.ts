@@ -15,6 +15,7 @@ const createEventSchema = z.object({
   title: z.string().trim().min(2).max(180),
   organizer: z.string().trim().min(1).max(160),
   type: z.enum(['Hackathon', 'Webinar', 'Workshop', 'College Fest', 'Tech Talk']),
+  scope: z.enum(['Inter-College', 'Intra-College']).default('Inter-College'),
   date: z.string().trim().max(80).default('TBD'),
   mode: z.string().trim().max(120).default('Campus / Hybrid'),
   capacity: z.number().int().min(1).max(50000).default(100),
@@ -73,6 +74,13 @@ router.post(
     const body = req.body as z.infer<typeof createEventSchema>;
     const safeFormLink = body.formLink ? normalizeSafeExternalUrl(body.formLink) : null;
 
+    if (body.scope === 'Intra-College' && user.role !== 'admin' && !user.collegeId) {
+      throw new ApiError(
+        400,
+        'Your account must be linked to a college before publishing an Intra-College event.'
+      );
+    }
+
     const { data: ev, error } = await supabase
       .from('events')
       .insert({
@@ -81,6 +89,7 @@ router.post(
         college_id: user.collegeId,
         created_by: user.id,
         event_type: body.type,
+        scope: body.scope,
         event_date: body.date,
         mode: body.mode,
         capacity: body.capacity,
@@ -94,7 +103,15 @@ router.post(
       .select()
       .single();
 
-    if (error || !ev) throw new ApiError(500, 'Failed to publish event.');
+    if (error || !ev) {
+      if (error?.message?.includes('scope') || error?.code === '42703') {
+        throw new ApiError(
+          500,
+          'Database is missing the scope column. Run supabase/migrations/005_inter_intra_college_scope.sql in Supabase SQL Editor.'
+        );
+      }
+      throw new ApiError(500, 'Failed to publish event.');
+    }
 
     res.status(201).json({
       event: {
@@ -102,6 +119,9 @@ router.post(
         title: ev.title,
         organizer: ev.organizer,
         type: ev.event_type,
+        scope: ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College',
+        collegeId: ev.college_id ?? null,
+        collegeName: user.collegeName || '',
         date: ev.event_date,
         mode: ev.mode,
         registrations: ev.registrations_count,
@@ -141,6 +161,15 @@ router.patch(
     const patch: Record<string, unknown> = {};
     if (body.title !== undefined) patch.title = body.title;
     if (body.type !== undefined) patch.event_type = body.type;
+    if (body.scope !== undefined) {
+      if (body.scope === 'Intra-College' && user.role !== 'admin' && !existing.college_id && !user.collegeId) {
+        throw new ApiError(
+          400,
+          'Your account must be linked to a college before marking an event as Intra-College.'
+        );
+      }
+      patch.scope = body.scope;
+    }
     if (body.date !== undefined) patch.event_date = body.date;
     if (body.mode !== undefined) patch.mode = body.mode;
     if (body.capacity !== undefined) patch.capacity = body.capacity;
@@ -160,7 +189,15 @@ router.patch(
       .select()
       .single();
 
-    if (error || !updated) throw new ApiError(500, 'Failed to update event.');
+    if (error || !updated) {
+      if (error?.message?.includes('scope') || error?.code === '42703') {
+        throw new ApiError(
+          500,
+          'Database is missing the scope column. Run supabase/migrations/005_inter_intra_college_scope.sql in Supabase SQL Editor.'
+        );
+      }
+      throw new ApiError(500, 'Failed to update event.');
+    }
 
     res.json({ ok: true, event: updated });
   })
@@ -170,8 +207,26 @@ router.post(
   '/:id/register',
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
-    const userId = req.user!.id;
+    const user = req.user!;
+    const userId = user.id;
     const { id } = req.params;
+
+    const { data: targetEvent } = await supabase
+      .from('events')
+      .select('id, scope, college_id, created_by')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!targetEvent) throw new ApiError(404, 'Event not found.');
+
+    if (
+      targetEvent.scope === 'Intra-College' &&
+      user.role !== 'admin' &&
+      targetEvent.created_by !== userId &&
+      (!targetEvent.college_id || targetEvent.college_id !== user.collegeId)
+    ) {
+      throw new ApiError(403, 'This event is restricted to students of the hosting college.');
+    }
 
     const { data: existing } = await supabase
       .from('event_registrations')

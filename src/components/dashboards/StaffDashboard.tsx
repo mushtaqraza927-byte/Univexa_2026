@@ -6,6 +6,7 @@ import {
   Calendar,
   ExternalLink,
   FileUp,
+  Globe,
   GraduationCap,
   Home,
   LineChart,
@@ -22,9 +23,10 @@ import {
   normalizeSafeExternalUrl,
   useAppState,
 } from '../../context/AppStateContext';
-import { EventHackathon, RegisteredStudentRecord } from '../../types/univexa';
+import { EventHackathon, OpportunityScope, RegisteredStudentRecord } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
+import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
 
@@ -127,10 +129,12 @@ export const StaffDashboard: React.FC = () => {
 
   const [selectedProgressStudentId, setSelectedProgressStudentId] = useState<string | null>(null);
 
-  // Upload Events / Hackathons / College-Level Activities Form
+  // Upload Events / Hackathons / College-Level Activities & Placements
+  const [activitySubTab, setActivitySubTab] = useState<'events' | 'placements'>('events');
   const [actForm, setActForm] = useState({
     title: '',
     type: 'Hackathon' as EventHackathon['type'],
+    scope: 'Inter-College' as OpportunityScope,
     date: '',
     mode: '',
     capacity: 100,
@@ -145,6 +149,7 @@ export const StaffDashboard: React.FC = () => {
   const [editEventForm, setEditEventForm] = useState({
     title: '',
     type: 'Hackathon' as EventHackathon['type'],
+    scope: 'Inter-College' as OpportunityScope,
     date: '',
     mode: '',
     capacity: 100,
@@ -374,6 +379,7 @@ export const StaffDashboard: React.FC = () => {
       title: actForm.title.trim(),
       organizer: `${staffDisplayName} · ${staffDept}`,
       type: actForm.type,
+      scope: actForm.scope,
       date: formatIsoToDisplayDate(actForm.date),
       mode: actForm.mode.trim() || 'Campus / Hybrid',
       capacity: Math.max(1, Number(actForm.capacity) || 100),
@@ -386,6 +392,7 @@ export const StaffDashboard: React.FC = () => {
     setActForm({
       title: '',
       type: 'Hackathon',
+      scope: 'Inter-College',
       date: '',
       mode: '',
       capacity: 100,
@@ -403,6 +410,7 @@ export const StaffDashboard: React.FC = () => {
     setEditEventForm({
       title: ev.title,
       type: ev.type,
+      scope: ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College',
       date: parseDisplayDateToIso(ev.date),
       mode: ev.mode,
       capacity: ev.capacity,
@@ -424,6 +432,7 @@ export const StaffDashboard: React.FC = () => {
     updateEventHackathon(eventId, {
       title: editEventForm.title.trim(),
       type: editEventForm.type,
+      scope: editEventForm.scope,
       date: formatIsoToDisplayDate(editEventForm.date),
       mode: editEventForm.mode.trim() || 'Campus / Hybrid',
       capacity: Math.max(1, Number(editEventForm.capacity) || 100),
@@ -1094,8 +1103,35 @@ export const StaffDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 5. UPLOAD EVENTS, HACKATHONS & COLLEGE-LEVEL ACTIVITIES */}
+      {/* 5. UPLOAD EVENTS, HACKATHONS, ACTIVITIES & PLACEMENTS */}
       {activeDashboardTab === 'activities' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setActivitySubTab('events')}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activitySubTab === 'events' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Events &amp; Activities ({events.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivitySubTab('placements')}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activitySubTab === 'placements' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Placements &amp; Internships
+              </button>
+            </div>
+          </div>
+
+          {activitySubTab === 'placements' ? (
+            <PlacementUploadPanel searchQuery={searchQuery} />
+          ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handlePublishActivity}
@@ -1142,6 +1178,26 @@ export const StaffDashboard: React.FC = () => {
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                 />
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Eligibility Scope
+              </label>
+              <select
+                value={actForm.scope}
+                onChange={(e) =>
+                  setActForm((p) => ({ ...p, scope: e.target.value as OpportunityScope }))
+                }
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+              >
+                <option value="Inter-College">Inter-College (All Colleges)</option>
+                <option value="Intra-College">Intra-College (My College Only)</option>
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {actForm.scope === 'Intra-College'
+                  ? 'Visible only to students and staff from your college.'
+                  : 'Open to students across all colleges on Univexa.'}
+              </p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Mode</label>
@@ -1335,6 +1391,24 @@ export const StaffDashboard: React.FC = () => {
                                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                               />
                             </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Eligibility Scope
+                              </label>
+                              <select
+                                value={editEventForm.scope}
+                                onChange={(e) =>
+                                  setEditEventForm((p) => ({
+                                    ...p,
+                                    scope: e.target.value as OpportunityScope,
+                                  }))
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              >
+                                <option value="Inter-College">Inter-College (All Colleges)</option>
+                                <option value="Intra-College">Intra-College (My College Only)</option>
+                              </select>
+                            </div>
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                                 Max Seats
@@ -1432,8 +1506,24 @@ export const StaffDashboard: React.FC = () => {
                       ) : (
                         <>
                           <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <h3 className="text-sm font-bold text-slate-950">{ev.title}</h3>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                                  ev.scope === 'Intra-College'
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                    : 'border-blue-200 bg-blue-50 text-blue-700'
+                                }`}
+                              >
+                                {ev.scope === 'Intra-College' ? (
+                                  <Building2 className="h-3 w-3" />
+                                ) : (
+                                  <Globe className="h-3 w-3" />
+                                )}
+                                {ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
                               <span className="font-mono text-xs text-blue-700 tabular-nums">
                                 {ev.registrations}/{ev.capacity}
                               </span>
@@ -1479,6 +1569,8 @@ export const StaffDashboard: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+          )}
         </div>
       )}
 

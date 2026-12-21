@@ -171,11 +171,16 @@ export interface ProjectListing {
   joined?: boolean;
 }
 
+export type OpportunityScope = 'Inter-College' | 'Intra-College';
+
 export interface EventHackathon {
   id: string;
   title: string;
   organizer: string;
   type: 'Hackathon' | 'Webinar' | 'Workshop' | 'College Fest' | 'Tech Talk';
+  scope?: OpportunityScope;
+  collegeId?: string | null;
+  collegeName?: string;
   date: string;
   mode: string;
   registrations: number;
@@ -194,6 +199,9 @@ export interface PlacementOpportunity {
   company: string;
   role: string;
   type: 'Internship' | 'Full-Time Placement';
+  scope?: OpportunityScope;
+  collegeId?: string | null;
+  collegeName?: string;
   location: string;
   stipendOrCtc: string;
   deadline: string;

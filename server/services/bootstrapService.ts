@@ -587,48 +587,69 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
     };
   });
 
-  // Transform Events + Registrations
+  // Transform Events + Registrations (enforce Intra-College visibility)
+  const canViewScopedItem = (
+    scope: string | null | undefined,
+    collegeId: string | null | undefined,
+    createdBy?: string | null
+  ) => {
+    if (scope !== 'Intra-College') return true;
+    if (user.role === 'admin') return true;
+    if (createdBy && createdBy === user.id) return true;
+    return Boolean(collegeId && user.collegeId && collegeId === user.collegeId);
+  };
+
   const regsByEvent = new Map<string, string[]>();
   for (const er of eventRegsRes.data ?? []) {
     const list = regsByEvent.get(er.event_id) ?? [];
     list.push(er.user_id);
     regsByEvent.set(er.event_id, list);
   }
-  const events = (eventsRes.data ?? []).map((ev) => {
-    const regKeys = regsByEvent.get(ev.id) ?? [];
-    return {
-      id: ev.id,
-      title: ev.title,
-      organizer: ev.organizer,
-      type: ev.event_type,
-      date: ev.event_date,
-      mode: ev.mode,
-      registrations: ev.registrations_count,
-      capacity: ev.capacity,
-      prizeOrOutcome: ev.prize_or_outcome,
-      registered: regKeys.includes(user.id),
-      registeredByKeys: regKeys,
-      formLink: ev.form_link || undefined,
-      imageUrl: ev.image_url || undefined,
-      description: ev.description,
-    };
-  });
+  const events = (eventsRes.data ?? [])
+    .filter((ev) => canViewScopedItem(ev.scope, ev.college_id, ev.created_by))
+    .map((ev) => {
+      const regKeys = regsByEvent.get(ev.id) ?? [];
+      return {
+        id: ev.id,
+        title: ev.title,
+        organizer: ev.organizer,
+        type: ev.event_type,
+        scope: ev.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College',
+        collegeId: ev.college_id ?? null,
+        collegeName: ev.college_id ? collegeNameById.get(ev.college_id) || '' : '',
+        date: ev.event_date,
+        mode: ev.mode,
+        registrations: ev.registrations_count,
+        capacity: ev.capacity,
+        prizeOrOutcome: ev.prize_or_outcome,
+        registered: regKeys.includes(user.id),
+        registeredByKeys: regKeys,
+        formLink: ev.form_link || undefined,
+        imageUrl: ev.image_url || undefined,
+        description: ev.description,
+      };
+    });
 
-  // Transform Placements
+  // Transform Placements (enforce Intra-College visibility)
   const appliedPlacementIds = new Set((placementAppsRes.data ?? []).map((a) => a.opportunity_id));
-  const placements = (placementsRes.data ?? []).map((pl) => ({
-    id: pl.id,
-    company: pl.company,
-    role: pl.role,
-    type: pl.opportunity_type,
-    location: pl.location,
-    stipendOrCtc: pl.stipend_or_ctc,
-    deadline: pl.deadline,
-    minCgpa: pl.min_cgpa,
-    requiredSkills: pl.required_skills ?? [],
-    verified: pl.verified,
-    applied: appliedPlacementIds.has(pl.id),
-  }));
+  const placements = (placementsRes.data ?? [])
+    .filter((pl) => canViewScopedItem(pl.scope, pl.college_id, pl.created_by))
+    .map((pl) => ({
+      id: pl.id,
+      company: pl.company,
+      role: pl.role,
+      type: pl.opportunity_type,
+      scope: pl.scope === 'Intra-College' ? 'Intra-College' : 'Inter-College',
+      collegeId: pl.college_id ?? null,
+      collegeName: pl.college_id ? collegeNameById.get(pl.college_id) || '' : '',
+      location: pl.location,
+      stipendOrCtc: pl.stipend_or_ctc,
+      deadline: pl.deadline,
+      minCgpa: pl.min_cgpa,
+      requiredSkills: pl.required_skills ?? [],
+      verified: pl.verified,
+      applied: appliedPlacementIds.has(pl.id),
+    }));
 
   const announcements = announcementsRows.map((an) => ({
     id: an.id as string,
