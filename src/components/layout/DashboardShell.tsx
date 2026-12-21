@@ -321,17 +321,17 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-lg z-30">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="fixed left-3 right-3 top-[4.5rem] z-30 flex max-h-[calc(100dvh-5.5rem)] flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 sm:max-h-96">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                     <span className="font-display text-xs font-bold text-slate-950">
                       Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 shrink-0">
                       {unreadCount > 0 && (
                         <button
                           type="button"
                           onClick={markAllNotificationsRead}
-                          className="text-[11px] font-medium text-blue-600 hover:underline"
+                          className="text-[11px] font-medium text-blue-600 hover:underline whitespace-nowrap"
                         >
                           Mark all read
                         </button>
@@ -340,14 +340,14 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                         <button
                           type="button"
                           onClick={clearNotifications}
-                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800 whitespace-nowrap"
                         >
                           Clear
                         </button>
                       )}
                     </div>
                   </div>
-                  <div className="mt-2 divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  <div className="mt-2 flex-1 divide-y divide-slate-100 overflow-y-auto overscroll-contain sm:max-h-64">
                     {notifications.length === 0 ? (
                       <p className="py-6 text-center text-xs text-slate-500">
                         No notifications yet.
@@ -377,7 +377,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                             </div>
                             <span className="text-[11px] text-slate-400 shrink-0">{n.time}</span>
                           </div>
-                          <p className="mt-0.5 text-xs text-slate-500">{n.detail}</p>
+                          <p className="mt-0.5 text-xs text-slate-500 break-words">{n.detail}</p>
                         </button>
                       ))
                     )}
