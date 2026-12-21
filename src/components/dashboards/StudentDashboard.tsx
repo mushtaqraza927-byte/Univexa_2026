@@ -25,6 +25,7 @@ import {
 } from '../../context/AppStateContext';
 import { EventHackathon, OpportunityScope, SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
+import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { CommunityView } from '../community/CommunityView';
@@ -1211,27 +1212,32 @@ export const StudentDashboard: React.FC = () => {
 
       {/* 8. SETTINGS */}
       {activeDashboardTab === 'settings' && (
-        <div className="max-w-2xl rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h1 className="font-display text-lg font-bold text-slate-950">Student Preferences</h1>
-          <p className="text-xs text-slate-500">
-            Manage visibility and alert preferences for your student account.
-          </p>
-          <div className="divide-y divide-slate-100 text-sm">
-            {[
-              'Allow intercollege peers to invite me to project teams',
-              'Send placement drive eligibility reminders',
-              'Show my verified skills on community profile cards',
-            ].map((label, idx) => (
-              <label key={idx} className="flex items-center justify-between py-3 cursor-pointer">
-                <span className="text-slate-700">{label}</span>
-                <input
-                  type="checkbox"
-                  defaultChecked
-                  onChange={() => notify('Preference saved.')}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                />
-              </label>
-            ))}
+        <div className="max-w-2xl space-y-6">
+          <AppearanceSettingCard
+            onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
+          />
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <h1 className="font-display text-lg font-bold text-slate-950">Student Preferences</h1>
+            <p className="text-xs text-slate-500">
+              Manage visibility and alert preferences for your student account.
+            </p>
+            <div className="divide-y divide-slate-100 text-sm">
+              {[
+                'Allow intercollege peers to invite me to project teams',
+                'Send placement drive eligibility reminders',
+                'Show my verified skills on community profile cards',
+              ].map((label, idx) => (
+                <label key={idx} className="flex items-center justify-between py-3 cursor-pointer">
+                  <span className="text-slate-700">{label}</span>
+                  <input
+                    type="checkbox"
+                    defaultChecked
+                    onChange={() => notify('Preference saved.')}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         </div>
       )}

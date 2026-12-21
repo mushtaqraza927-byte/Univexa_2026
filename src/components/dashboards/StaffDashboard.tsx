@@ -25,6 +25,7 @@ import {
 } from '../../context/AppStateContext';
 import { EventHackathon, OpportunityScope, RegisteredStudentRecord } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
+import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
@@ -1589,6 +1590,9 @@ export const StaffDashboard: React.FC = () => {
       {/* 7. SETTINGS */}
       {activeDashboardTab === 'settings' && (
         <div className="max-w-2xl space-y-6">
+          <AppearanceSettingCard
+            onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
+          />
           <form
             onSubmit={handleSaveStaffSettings}
             className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"

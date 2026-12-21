@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { PendingCollege, UserRole } from '../../types/univexa';
+import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
 
 const ADMIN_NAV: NavItem[] = [
@@ -977,9 +978,11 @@ export const AdminDashboard: React.FC = () => {
       {/* 6. PLATFORM ACTIVITY & SYSTEM SETTINGS */}
       {(activeDashboardTab === 'activity' || activeDashboardTab === 'settings') && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-            <h1 className="font-display text-lg font-bold text-slate-950">System Settings</h1>
-            <div className="divide-y divide-slate-100 text-sm">
+          <div className="lg:col-span-6 space-y-6">
+            <AppearanceSettingCard />
+            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+              <h1 className="font-display text-lg font-bold text-slate-950">System Settings</h1>
+              <div className="divide-y divide-slate-100 text-sm">
               <label className="flex items-center justify-between py-3 cursor-pointer">
                 <span className="text-slate-700">Auto-verify AISHE accredited domains</span>
                 <input
@@ -1065,6 +1068,7 @@ export const AdminDashboard: React.FC = () => {
               />
             </div>
           </div>
+        </div>
 
           <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-6">
             <h2 className="font-display text-base font-bold text-slate-950 border-b border-slate-100 pb-3">

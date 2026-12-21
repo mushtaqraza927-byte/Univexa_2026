@@ -23,6 +23,7 @@ import {
   useAppState,
 } from '../../context/AppStateContext';
 import { EventHackathon, OpportunityScope } from '../../types/univexa';
+import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
@@ -2035,24 +2036,29 @@ export const CollegeDashboard: React.FC = () => {
 
       {/* 7. SETTINGS */}
       {activeDashboardTab === 'settings' && (
-        <div className="max-w-2xl rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h1 className="font-display text-lg font-bold text-slate-950">College Portal Settings</h1>
-          <div className="divide-y divide-slate-100 text-sm">
-            {[
-              'Require faculty verification before publishing student notes',
-              'Allow intercollege teams to register for campus hackathons',
-              'Email weekly participation digest to Department Heads',
-            ].map((item, idx) => (
-              <label key={idx} className="flex items-center justify-between py-3 cursor-pointer">
-                <span className="text-slate-700">{item}</span>
-                <input
-                  type="checkbox"
-                  defaultChecked
-                  onChange={() => notify('College preference updated.')}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                />
-              </label>
-            ))}
+        <div className="max-w-2xl space-y-6">
+          <AppearanceSettingCard
+            onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
+          />
+          <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <h1 className="font-display text-lg font-bold text-slate-950">College Portal Settings</h1>
+            <div className="divide-y divide-slate-100 text-sm">
+              {[
+                'Require faculty verification before publishing student notes',
+                'Allow intercollege teams to register for campus hackathons',
+                'Email weekly participation digest to Department Heads',
+              ].map((item, idx) => (
+                <label key={idx} className="flex items-center justify-between py-3 cursor-pointer">
+                  <span className="text-slate-700">{item}</span>
+                  <input
+                    type="checkbox"
+                    defaultChecked
+                    onChange={() => notify('College preference updated.')}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         </div>
       )}
