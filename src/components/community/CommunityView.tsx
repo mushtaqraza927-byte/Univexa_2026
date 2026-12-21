@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Download,
   Hash,
   Heart,
   Image as ImageIcon,
@@ -68,7 +69,10 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSearchFocused(false);
+      if (e.key === 'Escape') {
+        setSearchFocused(false);
+        setPreviewPost(null);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleKey);
@@ -86,6 +90,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
+  const [previewPost, setPreviewPost] = useState<CommunityPost | null>(null);
+  const [downloadingPostId, setDownloadingPostId] = useState<string | null>(null);
 
   const [communityModalMode, setCommunityModalMode] = useState<'create' | null>(null);
   const [publicCommunityPosts, setPublicCommunityPosts] = useState<CommunityPost[]>([]);
@@ -334,6 +340,83 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
       return;
     }
     shareCommunityPost(postId);
+  };
+
+  const getImageExtension = (imageUrl: string, mimeType?: string): string => {
+    const rawMime =
+      mimeType ||
+      (imageUrl.startsWith('data:image/')
+        ? imageUrl.slice('data:'.length).split(';')[0]
+        : '');
+    if (rawMime.startsWith('image/')) {
+      const sub = rawMime.slice('image/'.length).split('+')[0].toLowerCase();
+      if (sub === 'jpeg') return 'jpg';
+      if (/^[a-z0-9]+$/.test(sub)) return sub;
+    }
+    try {
+      const pathname = new URL(imageUrl, window.location.origin).pathname;
+      const match = pathname.match(/\.([a-zA-Z0-9]{2,5})$/);
+      if (match) {
+        const ext = match[1].toLowerCase();
+        return ext === 'jpeg' ? 'jpg' : ext;
+      }
+    } catch {
+      // Ignore invalid URL parsing
+    }
+    return 'png';
+  };
+
+  const triggerDownload = (href: string, filename: string, openFallback = false) => {
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = filename;
+    link.rel = 'noopener noreferrer';
+    if (openFallback) {
+      link.target = '_blank';
+    }
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handleDownloadImage = async (post: CommunityPost) => {
+    const imageUrl = post.imageUrl;
+    if (!imageUrl || downloadingPostId === post.id) return;
+
+    const authorSlug =
+      (post.author || 'community')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24) || 'community';
+    const shortId = (post.id || 'photo').slice(0, 8).replace(/[^a-zA-Z0-9]/g, '') || 'photo';
+
+    setDownloadingPostId(post.id);
+    try {
+      if (imageUrl.startsWith('data:')) {
+        const ext = getImageExtension(imageUrl);
+        triggerDownload(imageUrl, `univexa-${authorSlug}-${shortId}.${ext}`);
+        notify('Photo downloaded.');
+        return;
+      }
+
+      const response = await fetch(imageUrl, { mode: 'cors' });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      const ext = getImageExtension(imageUrl, blob.type);
+      const objectUrl = URL.createObjectURL(blob);
+      triggerDownload(objectUrl, `univexa-${authorSlug}-${shortId}.${ext}`);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      notify('Photo downloaded.');
+    } catch {
+      const ext = getImageExtension(imageUrl);
+      triggerDownload(imageUrl, `univexa-${authorSlug}-${shortId}.${ext}`, true);
+      notify('Opening photo for download...');
+    } finally {
+      setDownloadingPostId(null);
+    }
   };
 
   return (
@@ -830,12 +913,37 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
 
                     {/* Attached Image */}
                     {post.imageUrl && (
-                      <div className="mt-3.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-96">
-                        <img
-                          src={post.imageUrl}
-                          alt="Post attachment"
-                          className="w-full h-auto max-h-96 object-cover"
-                        />
+                      <div className="relative mt-3.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-96 group">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPost(post)}
+                          className="block w-full cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-inset"
+                          aria-label="View full size photo"
+                        >
+                          <img
+                            src={post.imageUrl}
+                            alt="Post attachment"
+                            className="w-full h-auto max-h-96 object-cover"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDownloadImage(post);
+                          }}
+                          disabled={downloadingPostId === post.id}
+                          title="Download photo"
+                          aria-label="Download photo"
+                          className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-lg bg-slate-900/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm shadow-sm transition-colors hover:bg-slate-900 disabled:opacity-60"
+                        >
+                          {downloadingPostId === post.id ? (
+                            <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          <span>Download</span>
+                        </button>
                       </div>
                     )}
 
@@ -1267,6 +1375,60 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
           </div>
         </aside>
       </div>
+
+      {previewPost?.imageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Community photo preview"
+          onClick={() => setPreviewPost(null)}
+        >
+          <div
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-slate-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 text-white">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{previewPost.author}</p>
+                <p className="truncate text-xs text-slate-300">
+                  {previewPost.college} · {previewPost.createdAt}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadImage(previewPost)}
+                  disabled={downloadingPostId === previewPost.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {downloadingPostId === previewPost.id ? (
+                    <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  Download Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPost(null)}
+                  aria-label="Close photo preview"
+                  className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-1 items-center justify-center overflow-auto p-4">
+              <img
+                src={previewPost.imageUrl}
+                alt={`Shared by ${previewPost.author}`}
+                className="max-h-[75vh] w-auto max-w-full rounded-lg object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
