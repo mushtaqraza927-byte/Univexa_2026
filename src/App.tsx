@@ -1,8 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { AuthFlow } from './components/auth/AuthFlow';
 import { SignIn } from './components/auth/SignIn';
-import { SignUp } from './components/auth/SignUp';
 import { CareerPilotView } from './components/career/CareerPilotView';
 import { UnivexaLogo } from './components/common/BrandMark';
 import { CommunityView } from './components/community/CommunityView';
@@ -38,22 +36,13 @@ const ExplorerHeader: React.FC = () => {
               </button>
             </>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => navigateTo('login-select')}
-                className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateTo('register', { role: 'student' })}
-                className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
-              >
-                Register
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => navigateTo('login')}
+              className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+            >
+              Login
+            </button>
           )}
         </div>
       </div>
@@ -109,9 +98,7 @@ const UnivexaRouter: React.FC = () => {
   return (
     <>
       {page === 'home' && <HomePage />}
-      {page === 'login-select' && <AuthFlow mode="select" />}
-      {page === 'login' && <SignIn />}
-      {page === 'register' && <SignUp />}
+      {(page === 'login-select' || page === 'login' || page === 'register') && <SignIn />}
       {page === 'explorer-community' && (
         <div className="min-h-screen bg-slate-50">
           <ExplorerHeader />

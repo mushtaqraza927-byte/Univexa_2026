@@ -213,22 +213,13 @@ export const HomePage: React.FC = () => {
                 </button>
               </>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('login-select')}
-                  className="rounded-lg border border-slate-300 bg-white px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('register', { role: 'student' })}
-                  className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-                >
-                  Register
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => navigateTo('login')}
+                className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Login
+              </button>
             )}
           </div>
         </div>
@@ -387,22 +378,13 @@ export const HomePage: React.FC = () => {
                         Open {title}
                       </button>
                     ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('login', { role })}
-                          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                        >
-                          Sign In
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('register', { role })}
-                          className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
-                        >
-                          Register
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('login', { role })}
+                        className="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      >
+                        Login
+                      </button>
                     )}
                   </div>
                 </div>
@@ -903,34 +885,24 @@ export const HomePage: React.FC = () => {
 
             <p className="mt-4 text-sm leading-relaxed text-slate-600">
               {authPromptFeature === 'community'
-                ? 'Please login or register to connect with students across colleges, join communities, and collaborate on projects.'
-                : 'Please login or register to unlock Career Pilot roadmaps, skill assessments, and resume feedback.'}
+                ? 'Please login to connect with students across colleges, join communities, and collaborate on projects.'
+                : 'Please login to unlock Career Pilot roadmaps, skill assessments, and resume feedback.'}
             </p>
 
-            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+            <div className="mt-6 flex">
               <button
                 type="button"
                 onClick={() => {
                   setAuthPromptFeature(null);
-                  navigateTo('login-select');
+                  navigateTo('login');
                 }}
-                className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthPromptFeature(null);
-                  navigateTo('register', { role: 'student' });
-                }}
-                className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
+                className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
                   authPromptFeature === 'community'
                     ? 'bg-blue-600 hover:bg-blue-700'
                     : 'bg-violet-700 hover:bg-violet-800'
                 }`}
               >
-                Register
+                Login
               </button>
             </div>
           </div>

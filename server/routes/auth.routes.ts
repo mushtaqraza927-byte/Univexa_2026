@@ -226,6 +226,13 @@ router.post(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = req.user!;
     const body = req.body as z.infer<typeof onboardingSchema>;
+    if (body.mode === 'register') {
+      throw new ApiError(
+        403,
+        'Public self-registration is disabled. Please sign in with an existing account.',
+        'REGISTRATION_DISABLED'
+      );
+    }
     const supabase = getSupabaseAdmin();
     const cleanEmail = user.email.trim().toLowerCase();
 
@@ -363,7 +370,7 @@ router.post(
         if (matchedCollege.verification_status === 'Rejected') {
           throw new ApiError(403, 'This institution verification request was rejected.');
         }
-        if (matchedCollege.verification_status === 'Pending' && body.mode !== 'register') {
+        if (matchedCollege.verification_status === 'Pending') {
           throw new ApiError(403, 'Your institution registration is pending Admin approval.');
         }
 
@@ -390,8 +397,7 @@ router.post(
       }
 
       const canRegisterCollege =
-        body.mode === 'register' ||
-        (metaRequestedRole === 'college' && Boolean(effectiveCollegeInput));
+        metaRequestedRole === 'college' && Boolean(effectiveCollegeInput);
 
       if (!canRegisterCollege) {
         throw new ApiError(403, 'You are not authorized by Admin. Register your institution first.');
@@ -469,7 +475,7 @@ router.post(
         throw new ApiError(403, 'Your faculty access has been suspended by your institution.');
       }
 
-      if (!activeAllowlist && body.mode !== 'register') {
+      if (!activeAllowlist) {
         // Also check existing active membership
         const { data: existingMembership } = await supabase
           .from('college_memberships')
@@ -493,13 +499,6 @@ router.post(
       }
       if (matchedCol?.verification_status === 'Rejected') {
         throw new ApiError(403, 'This institution verification request was rejected.');
-      }
-
-      if (body.mode === 'register' && !activeAllowlist && !matchedCol) {
-        throw new ApiError(
-          400,
-          'Institution not found. Ask your College Portal admin to authorize your faculty email or register the college first.'
-        );
       }
 
       const membershipStatus = activeAllowlist ? 'Active' : 'Pending';
