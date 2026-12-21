@@ -95,6 +95,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'all' | 'mine' | 'students'>('all');
   const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | 'Active' | 'Completed'>('All');
+  const [collegeFilter, setCollegeFilter] = useState<string>('All');
 
   // Create / Update project form state
   const [showProjectForm, setShowProjectForm] = useState(false);
@@ -175,8 +176,20 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
     [projects, currentStudentKey, currentEmail]
   );
 
+  const collegeFilterOptions = useMemo(() => {
+    const unique = new Set<string>();
+    registeredStudents.forEach((stu) => {
+      const label = stu.college.trim();
+      if (label) unique.add(label);
+    });
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [registeredStudents]);
+
   const filteredRegisteredStudents = useMemo(() => {
     return registeredStudents.filter((stu) => {
+      if (collegeFilter !== 'All' && stu.college.trim().toLowerCase() !== collegeFilter.toLowerCase()) {
+        return false;
+      }
       if (!combinedQuery) return true;
       return (
         stu.name.toLowerCase().includes(combinedQuery) ||
@@ -187,7 +200,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
         stu.skills.some((sk) => sk.name.toLowerCase().includes(combinedQuery))
       );
     });
-  }, [registeredStudents, combinedQuery]);
+  }, [registeredStudents, collegeFilter, combinedQuery]);
 
   const openCreateForm = () => {
     setEditingProjectId(null);
@@ -396,7 +409,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
                 onChange={(e) => setLocalSearch(e.target.value)}
                 placeholder={
                   activeSubTab === 'students'
-                    ? 'Search students, emails, skills...'
+                    ? 'Search students, colleges, skills...'
                     : 'Search title, domain, tech stack...'
                 }
                 className="w-56 sm:w-64 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-7 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
@@ -413,7 +426,23 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
               )}
             </div>
 
-            {activeSubTab !== 'students' && (
+            {activeSubTab === 'students' ? (
+              collegeFilterOptions.length > 0 && (
+                <select
+                  value={collegeFilter}
+                  onChange={(e) => setCollegeFilter(e.target.value)}
+                  aria-label="Filter students by college"
+                  className="max-w-[200px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:bg-white focus:outline-none"
+                >
+                  <option value="All">All Colleges</option>
+                  {collegeFilterOptions.map((col) => (
+                    <option key={col} value={col}>
+                      {col}
+                    </option>
+                  ))}
+                </select>
+              )
+            ) : (
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'All' | 'Active' | 'Completed')}
@@ -598,11 +627,11 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
             <p className="mt-2 text-sm font-semibold text-slate-900">
               {registeredStudents.length === 0
                 ? 'No registered students recorded yet'
-                : 'No students match your search'}
+                : 'No students match your filter'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Students who register or update their Profiles &amp; Goals will appear here with their
-              email and skills portfolio.
+              Students registered across colleges will appear here with their email and skills
+              portfolio.
             </p>
           </div>
         ) : (

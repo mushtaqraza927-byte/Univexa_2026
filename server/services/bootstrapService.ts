@@ -205,59 +205,6 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
       }));
     }
 
-    // Registered students in same college (or all for admin)
-    const stuProfilesQuery = supabase
-      .from('student_profiles')
-      .select('*, profiles!inner(id, full_name, email, account_status)');
-    if (user.role !== 'admin' && collegeScopeId) {
-      stuProfilesQuery.eq('college_id', collegeScopeId);
-    }
-    const { data: stuProfiles } = await stuProfilesQuery;
-    const stuUserIds = (stuProfiles ?? []).map((sp) => sp.user_id);
-
-    const skillsMap = new Map<string, Array<{ name: string; level: string }>>();
-    const eventsCountMap = new Map<string, number>();
-
-    if (stuUserIds.length > 0) {
-      const { data: allStuSkills } = await supabase
-        .from('student_skills')
-        .select('user_id, skill_name, level')
-        .in('user_id', stuUserIds);
-      for (const sk of allStuSkills ?? []) {
-        const list = skillsMap.get(sk.user_id) ?? [];
-        list.push({ name: sk.skill_name, level: sk.level });
-        skillsMap.set(sk.user_id, list);
-      }
-    }
-
-    for (const reg of eventRegsRes.data ?? []) {
-      eventsCountMap.set(reg.user_id, (eventsCountMap.get(reg.user_id) ?? 0) + 1);
-    }
-
-    registeredStudents = (stuProfiles ?? []).map((sp) => {
-      const prof = sp.profiles as unknown as {
-        id: string;
-        full_name: string;
-        email: string;
-      };
-      return {
-        id: sp.user_id,
-        studentKey: sp.user_id,
-        name: prof?.full_name || 'Student',
-        email: prof?.email || '',
-        rollNo: sp.roll_number || '',
-        college: sp.college_name || '',
-        branch: sp.branch || '',
-        semester: sp.semester || '',
-        section: sp.section || '',
-        cgpa: sp.cgpa || '',
-        bio: sp.bio || '',
-        skills: skillsMap.get(sp.user_id) ?? [],
-        eventsJoinedCount: eventsCountMap.get(sp.user_id) ?? 0,
-        registeredAt: formatShortDate(sp.created_at),
-      };
-    });
-
     // Class records & private mentor notes (NEVER sent to students)
     const csrQuery = supabase.from('class_student_records').select('*').order('roll_no', { ascending: true });
     const notesQuery = supabase.from('mentor_notes').select('*').order('updated_at', { ascending: false });
@@ -287,6 +234,115 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
       mentorNote: latestNoteByRecord.get(r.id) ?? '',
     }));
   }
+
+  // Registered students directory:
+  // - Students & Admins see active registered students across all colleges (for cross-college project teams).
+  // - Staff & College admins stay strictly scoped to their own institution.
+  // - Private academic CGPA is omitted for peer rows when requested by a student.
+  const collegeNameById = new Map<string, string>(
+    allColleges.map((c) => [c.id as string, (c.college_name as string) || ''])
+  );
+
+  const stuProfilesQuery = supabase
+    .from('student_profiles')
+    .select('*, profiles!inner(id, full_name, email, role, account_status)');
+  if ((user.role === 'college' || user.role === 'staff') && user.collegeId) {
+    stuProfilesQuery.eq('college_id', user.collegeId);
+  }
+
+  const [{ data: stuProfiles }, { data: activeStudentProfiles }] = await Promise.all([
+    stuProfilesQuery,
+    user.role === 'student' || user.role === 'admin'
+      ? supabase
+          .from('profiles')
+          .select('id, full_name, email, account_status, created_at')
+          .eq('role', 'student')
+          .eq('account_status', 'Active')
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+  ]);
+
+  const visibleStuProfiles = (stuProfiles ?? []).filter((sp) => {
+    const prof = sp.profiles as unknown as { account_status?: string } | null;
+    if (user.role === 'student' && prof?.account_status && prof.account_status !== 'Active') {
+      return false;
+    }
+    return true;
+  });
+
+  const stuProfileUserIds = new Set<string>(visibleStuProfiles.map((sp) => sp.user_id as string));
+  const extraProfileRows = (activeStudentProfiles ?? []).filter(
+    (p) => typeof p.id === 'string' && !stuProfileUserIds.has(p.id)
+  );
+  const allStuUserIds = [
+    ...visibleStuProfiles.map((sp) => sp.user_id as string),
+    ...extraProfileRows.map((p) => p.id as string),
+  ];
+
+  const skillsMap = new Map<string, Array<{ name: string; level: string }>>();
+  const eventsCountMap = new Map<string, number>();
+
+  if (allStuUserIds.length > 0) {
+    const { data: allStuSkills } = await supabase
+      .from('student_skills')
+      .select('user_id, skill_name, level')
+      .in('user_id', allStuUserIds);
+    for (const sk of allStuSkills ?? []) {
+      const list = skillsMap.get(sk.user_id) ?? [];
+      list.push({ name: sk.skill_name, level: sk.level });
+      skillsMap.set(sk.user_id, list);
+    }
+  }
+
+  for (const reg of eventRegsRes.data ?? []) {
+    eventsCountMap.set(reg.user_id, (eventsCountMap.get(reg.user_id) ?? 0) + 1);
+  }
+
+  registeredStudents = [
+    ...visibleStuProfiles.map((sp) => {
+      const prof = sp.profiles as unknown as {
+        id: string;
+        full_name: string;
+        email: string;
+      };
+      const resolvedCollege =
+        sp.college_name || (sp.college_id ? collegeNameById.get(sp.college_id) || '' : '');
+      return {
+        id: sp.user_id,
+        studentKey: sp.user_id,
+        name: prof?.full_name || 'Student',
+        email: prof?.email || '',
+        rollNo: sp.roll_number || '',
+        college: resolvedCollege,
+        branch: sp.branch || '',
+        semester: sp.semester || '',
+        section: sp.section || '',
+        cgpa: user.role === 'student' && sp.user_id !== user.id ? '' : sp.cgpa || '',
+        bio: sp.bio || '',
+        skills: skillsMap.get(sp.user_id) ?? [],
+        eventsJoinedCount: eventsCountMap.get(sp.user_id) ?? 0,
+        registeredAt: formatShortDate(sp.created_at),
+      };
+    }),
+    ...extraProfileRows.map((p) => {
+      const uid = p.id as string;
+      return {
+        id: uid,
+        studentKey: uid,
+        name: (p.full_name as string) || 'Student',
+        email: (p.email as string) || '',
+        rollNo: '',
+        college: '',
+        branch: '',
+        semester: '',
+        section: '',
+        cgpa: '',
+        bio: '',
+        skills: skillsMap.get(uid) ?? [],
+        eventsJoinedCount: eventsCountMap.get(uid) ?? 0,
+        registeredAt: formatShortDate(p.created_at as string | undefined),
+      };
+    }),
+  ];
 
   // Admin-only governance queues
   let platformUsers: Array<Record<string, unknown>> = [];
