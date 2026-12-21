@@ -9,7 +9,6 @@ import {
   Globe,
   GraduationCap,
   Mail,
-  Phone,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -484,8 +483,13 @@ export const HomePage: React.FC = () => {
                   </a>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Phone className="h-3.5 w-3.5 text-blue-300 shrink-0" />
-                  <span>Campus Support Desk</span>
+                  <Mail className="h-3.5 w-3.5 text-blue-300 shrink-0" />
+                  <a
+                    href="mailto:admin.univexa@gmail.com"
+                    className="hover:text-white transition-colors"
+                  >
+                    admin.univexa@gmail.com
+                  </a>
                 </li>
                 <li>
                   <button
