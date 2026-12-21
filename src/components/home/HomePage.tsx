@@ -215,10 +215,10 @@ export const HomePage: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => navigateTo('login')}
+                onClick={() => navigateTo('login-select')}
                 className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
               >
-                Login
+                Sign in
               </button>
             )}
           </div>
@@ -894,7 +894,7 @@ export const HomePage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setAuthPromptFeature(null);
-                  navigateTo('login');
+                  navigateTo('login-select');
                 }}
                 className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
                   authPromptFeature === 'community'
@@ -902,7 +902,7 @@ export const HomePage: React.FC = () => {
                     : 'bg-violet-700 hover:bg-violet-800'
                 }`}
               >
-                Login
+                Sign in
               </button>
             </div>
           </div>

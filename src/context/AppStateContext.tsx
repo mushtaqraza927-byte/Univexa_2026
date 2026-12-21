@@ -956,7 +956,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setPendingAuthTarget(null);
     }
     setAuthError(null);
-    setPage(nextPage === 'register' || nextPage === 'login-select' ? 'login' : nextPage);
+    setPage(nextPage === 'register' ? 'login-select' : nextPage);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 

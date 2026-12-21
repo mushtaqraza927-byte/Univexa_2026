@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { AuthFlow } from './components/auth/AuthFlow';
 import { SignIn } from './components/auth/SignIn';
 import { CareerPilotView } from './components/career/CareerPilotView';
 import { UnivexaLogo } from './components/common/BrandMark';
@@ -38,10 +39,10 @@ const ExplorerHeader: React.FC = () => {
           ) : (
             <button
               type="button"
-              onClick={() => navigateTo('login')}
+              onClick={() => navigateTo('login-select')}
               className="rounded-lg bg-blue-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
             >
-              Login
+              Sign in
             </button>
           )}
         </div>
@@ -98,7 +99,8 @@ const UnivexaRouter: React.FC = () => {
   return (
     <>
       {page === 'home' && <HomePage />}
-      {(page === 'login-select' || page === 'login' || page === 'register') && <SignIn />}
+      {(page === 'login-select' || page === 'register') && <AuthFlow mode="select" />}
+      {page === 'login' && <SignIn />}
       {page === 'explorer-community' && (
         <div className="min-h-screen bg-slate-50">
           <ExplorerHeader />
