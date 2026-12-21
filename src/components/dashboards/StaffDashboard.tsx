@@ -27,6 +27,7 @@ import { EventHackathon, OpportunityScope, RegisteredStudentRecord } from '../..
 import { CareerPilotView } from '../career/CareerPilotView';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
+import { DownloadableImage } from '../common/DownloadableImage';
 import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
@@ -1542,13 +1543,16 @@ export const StaffDashboard: React.FC = () => {
                             {ev.type} · {ev.date} · {ev.mode} · {ev.organizer}
                           </p>
                           {ev.imageUrl && (
-                            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-72">
-                              <img
-                                src={ev.imageUrl}
-                                alt={ev.title}
-                                className="w-full h-auto max-h-72 object-cover"
-                              />
-                            </div>
+                            <DownloadableImage
+                              src={ev.imageUrl}
+                              alt={ev.title}
+                              title={ev.title}
+                              subtitle={`${ev.type} · ${ev.date} · ${ev.organizer}`}
+                              filenamePrefix={`univexa-event-${ev.title}`}
+                              maxHeightClassName="max-h-72"
+                              containerClassName="mt-2.5"
+                              onNotify={notify}
+                            />
                           )}
                           <p className="mt-1.5 text-xs text-slate-600">{ev.description}</p>
                           {safeFormLink && (

@@ -27,6 +27,7 @@ import { EventHackathon, OpportunityScope, SkillItem } from '../../types/univexa
 import { CareerPilotView } from '../career/CareerPilotView';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
+import { DownloadableImage } from '../common/DownloadableImage';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
 import { CommunityView } from '../community/CommunityView';
 import { DashboardShell, NavItem, SearchResultItem } from '../layout/DashboardShell';
@@ -1062,13 +1063,16 @@ export const StudentDashboard: React.FC = () => {
                         </h3>
                         <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
                         {ev.imageUrl && (
-                          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 max-h-72">
-                            <img
-                              src={ev.imageUrl}
-                              alt={ev.title}
-                              className="w-full h-auto max-h-72 object-cover"
-                            />
-                          </div>
+                          <DownloadableImage
+                            src={ev.imageUrl}
+                            alt={ev.title}
+                            title={ev.title}
+                            subtitle={`${ev.type} · ${ev.date} · ${ev.organizer}`}
+                            filenamePrefix={`univexa-event-${ev.title}`}
+                            maxHeightClassName="max-h-72"
+                            containerClassName="mt-3"
+                            onNotify={notify}
+                          />
                         )}
                         <p className="mt-3 text-xs font-medium text-blue-700">{ev.prizeOrOutcome}</p>
                       </div>
