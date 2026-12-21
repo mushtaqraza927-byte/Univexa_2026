@@ -355,6 +355,14 @@ interface AppContextValue extends WorkspaceState {
     updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
   ) => void;
   moderateReportedItem: (id: string, status: 'Dismissed' | 'Removed') => void;
+  reportContent: (payload: {
+    targetType: 'Post' | 'Study Resource' | 'Comment';
+    targetId: string;
+    title: string;
+    reason: string;
+    targetAuthor: string;
+    excerpt: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   reportSuspiciousOpportunity: (report: {
     title: string;
     source: string;
@@ -2172,6 +2180,29 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   };
 
+  const reportContent = async (payload: {
+    targetType: 'Post' | 'Study Resource' | 'Comment';
+    targetId: string;
+    title: string;
+    reason: string;
+    targetAuthor: string;
+    excerpt: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await apiFetch('/api/community/reports', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      notify('Content reported to Admin for moderation.');
+      if (activeRole === 'admin') void bootstrapWorkspace();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to submit content report.';
+      notify(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
   const reportSuspiciousOpportunity = async (report: {
     title: string;
     source: string;
@@ -2333,6 +2364,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reviewPendingCollege,
         updateUserRoleOrStatus,
         moderateReportedItem,
+        reportContent,
         reportSuspiciousOpportunity,
         reviewSuspiciousOpportunity,
         updatePlatformSettings,

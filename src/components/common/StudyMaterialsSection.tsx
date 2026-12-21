@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { StudyMaterial } from '../../types/univexa';
+import { ReportContentMenu } from './ReportContentMenu';
 
 interface StudyMaterialsSectionProps {
   authorName: string;
@@ -528,18 +529,27 @@ export const StudyMaterialsSection: React.FC<StudyMaterialsSectionProps> = ({
                         {mat.title}
                       </h3>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBookmarkMaterial(mat.id)}
-                      aria-label={mat.bookmarked ? 'Remove bookmark' : 'Bookmark material'}
-                      className={`rounded-lg p-1.5 transition-colors shrink-0 ${
-                        mat.bookmarked
-                          ? 'bg-amber-50 text-amber-600'
-                          : 'text-slate-400 hover:bg-slate-100'
-                      }`}
-                    >
-                      <BookMarked className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleBookmarkMaterial(mat.id)}
+                        aria-label={mat.bookmarked ? 'Remove bookmark' : 'Bookmark material'}
+                        className={`rounded-lg p-1.5 transition-colors shrink-0 ${
+                          mat.bookmarked
+                            ? 'bg-amber-50 text-amber-600'
+                            : 'text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        <BookMarked className="h-4 w-4" />
+                      </button>
+                      <ReportContentMenu
+                        targetType="Study Resource"
+                        targetId={mat.id}
+                        title={mat.title}
+                        targetAuthor={mat.author}
+                        excerpt={(mat.summary || `${mat.subject} · ${mat.resourceType}`).slice(0, 240)}
+                      />
+                    </div>
                   </div>
 
                   <p className="mt-2 text-xs text-slate-600 leading-relaxed">{mat.summary}</p>

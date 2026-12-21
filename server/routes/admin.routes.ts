@@ -368,6 +368,20 @@ router.patch(
       } else if (report.category === 'Comment') {
         await supabase.from('community_comments').delete().eq('id', report.target_id);
       }
+
+      const nowIso = new Date().toISOString();
+      await supabase
+        .from('moderation_reports')
+        .update({ status: 'Removed', reviewed_by: req.user!.id, reviewed_at: nowIso })
+        .eq('target_id', report.target_id)
+        .eq('category', report.category)
+        .eq('status', 'Open');
+      await supabase
+        .from('community_reports')
+        .update({ status: 'Removed', reviewed_by: req.user!.id, reviewed_at: nowIso })
+        .eq('target_id', report.target_id)
+        .eq('target_type', report.category)
+        .eq('status', 'Open');
     }
 
     await logAuditEvent({

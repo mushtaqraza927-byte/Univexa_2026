@@ -868,22 +868,28 @@ export const AdminDashboard: React.FC = () => {
                   </p>
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-xs text-rose-700 font-medium">Reason: {item.reason}</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => moderateReportedItem(item.id, 'Dismissed')}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Dismiss Report
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moderateReportedItem(item.id, 'Removed')}
-                        className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                      >
-                        Remove Content
-                      </button>
-                    </div>
+                    {item.status === 'Open' ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => moderateReportedItem(item.id, 'Dismissed')}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Dismiss Report
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moderateReportedItem(item.id, 'Removed')}
+                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                          Remove Content
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs font-medium text-slate-500">
+                        Resolved ({item.status})
+                      </span>
+                    )}
                   </div>
                 </div>
               ))

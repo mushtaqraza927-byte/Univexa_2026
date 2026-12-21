@@ -49,7 +49,7 @@ const reviewJoinRequestSchema = z.object({
 const reportContentSchema = z.object({
   targetType: z.enum(['Post', 'Study Resource', 'Comment']).default('Post'),
   targetId: z.string().uuid().optional().nullable(),
-  title: z.string().trim().min(2).max(200),
+  title: z.string().trim().max(200).optional().default(''),
   reason: z.string().trim().min(2).max(500),
   targetAuthor: z.string().trim().max(150).optional().default('Member'),
   excerpt: z.string().trim().max(1000).optional().default(''),
@@ -536,17 +536,75 @@ router.post(
     const user = req.user!;
     const body = req.body as z.infer<typeof reportContentSchema>;
 
+    let resolvedTitle = body.title.trim();
+    let resolvedAuthor = body.targetAuthor.trim() || 'Member';
+    let resolvedExcerpt = body.excerpt.trim();
+
+    if (body.targetId) {
+      if (body.targetType === 'Post') {
+        const { data: post } = await supabase
+          .from('community_posts')
+          .select('id, author_name, category, community_name, content')
+          .eq('id', body.targetId)
+          .maybeSingle();
+        if (!post) throw new ApiError(404, 'Community post not found.');
+        const snippet = post.content.trim().slice(0, 80);
+        resolvedTitle =
+          `${post.community_name || post.category || 'Community Post'}: ${snippet}${
+            post.content.trim().length > 80 ? '...' : ''
+          }`.slice(0, 200);
+        resolvedAuthor = post.author_name || resolvedAuthor;
+        resolvedExcerpt = post.content.trim().slice(0, 500);
+      } else if (body.targetType === 'Study Resource') {
+        const { data: mat } = await supabase
+          .from('study_materials')
+          .select('id, title, subject, author_name, description')
+          .eq('id', body.targetId)
+          .maybeSingle();
+        if (!mat) throw new ApiError(404, 'Study material not found.');
+        resolvedTitle = (mat.title || `${mat.subject} Resource`).slice(0, 200);
+        resolvedAuthor = mat.author_name || resolvedAuthor;
+        resolvedExcerpt = (mat.description || mat.title || '').trim().slice(0, 500);
+      } else if (body.targetType === 'Comment') {
+        const { data: comment } = await supabase
+          .from('community_comments')
+          .select('id, author_name, content')
+          .eq('id', body.targetId)
+          .maybeSingle();
+        if (!comment) throw new ApiError(404, 'Comment not found.');
+        resolvedTitle = `Comment by ${comment.author_name || 'Member'}`.slice(0, 200);
+        resolvedAuthor = comment.author_name || resolvedAuthor;
+        resolvedExcerpt = comment.content.trim().slice(0, 500);
+      }
+
+      const { data: existing } = await supabase
+        .from('community_reports')
+        .select('id')
+        .eq('reporter_id', user.id)
+        .eq('target_type', body.targetType)
+        .eq('target_id', body.targetId)
+        .eq('status', 'Open')
+        .maybeSingle();
+      if (existing) {
+        throw new ApiError(409, 'You have already reported this content. Our admins are reviewing it.');
+      }
+    }
+
+    if (!resolvedTitle || resolvedTitle.length < 2) {
+      resolvedTitle = `Reported ${body.targetType}`;
+    }
+
     const { data: commReport, error } = await supabase
       .from('community_reports')
       .insert({
         target_type: body.targetType,
         target_id: body.targetId ?? null,
-        title: body.title,
+        title: resolvedTitle,
         reporter_id: user.id,
         reporter_name: user.fullName || user.email,
         reason: body.reason,
-        target_author: body.targetAuthor,
-        excerpt: body.excerpt,
+        target_author: resolvedAuthor,
+        excerpt: resolvedExcerpt,
         status: 'Open',
       })
       .select()
@@ -554,18 +612,23 @@ router.post(
 
     if (error || !commReport) throw new ApiError(500, 'Failed to submit content report.');
 
-    await supabase.from('moderation_reports').insert({
+    const { error: modError } = await supabase.from('moderation_reports').insert({
       community_report_id: commReport.id,
-      title: body.title,
+      title: resolvedTitle,
       category: body.targetType,
       target_id: body.targetId ?? null,
       reported_by_id: user.id,
       reported_by_name: user.fullName || user.email,
       reason: body.reason,
-      target_author: body.targetAuthor,
-      excerpt: body.excerpt,
+      target_author: resolvedAuthor,
+      excerpt: resolvedExcerpt,
       status: 'Open',
     });
+
+    if (modError) {
+      await supabase.from('community_reports').delete().eq('id', commReport.id);
+      throw new ApiError(500, 'Failed to forward report to admin moderation queue.');
+    }
 
     res.status(201).json({ ok: true, id: commReport.id });
   })

@@ -23,6 +23,7 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { apiFetch } from '../../lib/apiClient';
 import { CommunityGroup, CommunityPost } from '../../types/univexa';
+import { ReportContentMenu } from '../common/ReportContentMenu';
 
 interface CommunityViewProps {
   explorerMode?: boolean;
@@ -810,6 +811,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ explorerMode = fal
                           </p>
                         </div>
                       </div>
+                      <ReportContentMenu
+                        targetType="Post"
+                        targetId={post.id}
+                        title={`${post.communityName || post.category}: ${post.content.trim().slice(0, 80)}${
+                          post.content.trim().length > 80 ? '...' : ''
+                        }`}
+                        targetAuthor={post.author}
+                        excerpt={post.content.trim().slice(0, 240)}
+                        onRequireAuth={() => requireAuthAction('report a post')}
+                      />
                     </div>
 
                     {/* Shared Problem Content */}
