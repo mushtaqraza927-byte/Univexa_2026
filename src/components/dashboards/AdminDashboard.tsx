@@ -7,18 +7,21 @@ import {
   FileWarning,
   Flag,
   Home,
+  Inbox,
   ShieldAlert,
   Upload,
   Users,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { PendingCollege, UserRole } from '../../types/univexa';
+import { InterestedCollegesTab } from '../admin/InterestedCollegesTab';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
 
 const ADMIN_NAV: NavItem[] = [
   { id: 'overview', label: 'Dashboard', Icon: Home },
   { id: 'colleges', label: 'College Verification', Icon: Building2 },
+  { id: 'interested-colleges', label: 'Interested College', Icon: Inbox },
   { id: 'users', label: 'User Management', Icon: Users },
   { id: 'moderation', label: 'Content Moderation', Icon: Flag },
   { id: 'opportunities', label: 'Suspicious Offers', Icon: ShieldAlert },
@@ -973,6 +976,23 @@ export const AdminDashboard: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* INTERESTED COLLEGES (Contact Us Inquiries & Verification Documents) */}
+      {activeDashboardTab === 'interested-colleges' && (
+        <InterestedCollegesTab
+          searchQuery={searchQuery}
+          notify={notify}
+          onAuthorizeShortcut={({ name, officialEmail }) => {
+            setCollegeForm((prev) => ({
+              ...prev,
+              name,
+              officialEmail,
+            }));
+            setActiveDashboardTab('colleges');
+            notify(`Pre-filled college form for ${name}. Review AISHE code and submit.`);
+          }}
+        />
       )}
 
       {/* 6. PLATFORM ACTIVITY & SYSTEM SETTINGS */}

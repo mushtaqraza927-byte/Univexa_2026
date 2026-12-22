@@ -6,17 +6,20 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  FileText,
   Globe,
   GraduationCap,
   Mail,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { apiFetch } from '../../lib/apiClient';
+import { isSupabaseConfigured, supabase } from '../../supabaseClient.js';
 import { UserRole } from '../../types/univexa';
 import { DynamicEcosystemLogo, UnivexaLogo } from '../common/BrandMark';
 
@@ -38,6 +41,7 @@ export const HomePage: React.FC = () => {
     college: '',
     message: '',
   });
+  const [contactDoc, setContactDoc] = useState<File | null>(null);
   const [reportForm, setReportForm] = useState({
     title: '',
     source: '',
@@ -55,21 +59,103 @@ export const HomePage: React.FC = () => {
     setAuthPromptFeature(feature);
   };
 
+  const openContactModal = () => {
+    setContactSent(false);
+    setContactError('');
+    setContactDoc(null);
+    setContactOpen(true);
+  };
+
+  const handleContactFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setContactError('');
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setContactDoc(null);
+      return;
+    }
+    const allowedMimes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const allowedExt = /\.(pdf|jpe?g|png)$/i;
+    if (!allowedMimes.includes(file.type.toLowerCase()) || !allowedExt.test(file.name)) {
+      setContactError('Please attach a PDF, JPG, or PNG verification document.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setContactError('Verification document must be 10 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+    setContactDoc(file);
+  };
+
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setContactError('');
     if (!contactForm.name.trim() || !contactForm.email.includes('@') || !contactForm.message.trim()) {
+      setContactError('Please complete your name, valid email address, and message.');
       return;
     }
     setContactSubmitting(true);
     try {
+      let documentPayload: {
+        documentPath?: string;
+        documentName?: string;
+        documentSize?: number;
+        documentMimeType?: string;
+      } = {};
+
+      if (contactDoc) {
+        if (!isSupabaseConfigured) {
+          throw new Error('Document storage is not configured in this environment.');
+        }
+        const signed = await apiFetch<{
+          bucket: string;
+          path: string;
+          token: string;
+          signedUrl: string;
+        }>('/api/public/contact/upload-url', {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({
+            fileName: contactDoc.name,
+            mimeType: contactDoc.type || 'application/pdf',
+            fileSize: contactDoc.size,
+          }),
+        });
+
+        const { error: uploadErr } = await supabase.storage
+          .from(signed.bucket || 'college-verification-documents')
+          .uploadToSignedUrl(signed.path, signed.token, contactDoc, {
+            contentType: contactDoc.type || undefined,
+          });
+
+        if (uploadErr) {
+          throw new Error(uploadErr.message || 'Failed to upload verification document.');
+        }
+
+        documentPayload = {
+          documentPath: signed.path,
+          documentName: contactDoc.name,
+          documentSize: contactDoc.size,
+          documentMimeType: contactDoc.type || 'application/pdf',
+        };
+      }
+
       await apiFetch('/api/public/contact', {
         method: 'POST',
         skipAuth: true,
-        body: JSON.stringify(contactForm),
+        body: JSON.stringify({
+          ...contactForm,
+          ...documentPayload,
+        }),
       });
       setContactSent(true);
-      notify('Message sent to the Univexa team.');
+      setContactDoc(null);
+      notify(
+        documentPayload.documentPath
+          ? 'Inquiry and verification document sent to Admin.'
+          : 'Message sent to the Univexa team.'
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to send message right now.';
       setContactError(msg);
@@ -184,10 +270,7 @@ export const HomePage: React.FC = () => {
             </a>
             <button
               type="button"
-              onClick={() => {
-                setContactSent(false);
-                setContactOpen(true);
-              }}
+              onClick={openContactModal}
               className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0"
             >
               Contact Us
@@ -476,10 +559,7 @@ export const HomePage: React.FC = () => {
                 <li>
                   <button
                     type="button"
-                    onClick={() => {
-                      setContactSent(false);
-                      setContactOpen(true);
-                    }}
+                    onClick={openContactModal}
                     className="inline-flex items-center gap-2 text-blue-300 hover:text-white transition-colors"
                   >
                     <Globe className="h-3.5 w-3.5 shrink-0" />
@@ -634,8 +714,54 @@ export const HomePage: React.FC = () => {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    College Verification Document (Optional)
+                  </label>
+                  <p className="mb-1.5 text-[11px] text-slate-500">
+                    Upload accreditation or authorization proof (PDF, JPG, or PNG · max 10 MB). Stored
+                    privately for Admin review.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
+                      <Upload className="h-3.5 w-3.5 text-blue-600" />
+                      <span>{contactDoc ? 'Replace Document' : 'Upload Document'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        className="hidden"
+                        onChange={handleContactFileChange}
+                      />
+                    </label>
+                    {contactDoc ? (
+                      <div className="flex items-center gap-2 min-w-0 flex-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5">
+                        <FileText className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                        <span className="truncate text-xs font-medium text-slate-800">
+                          {contactDoc.name}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                          {(contactDoc.size / (1024 * 1024) >= 1
+                            ? `${(contactDoc.size / (1024 * 1024)).toFixed(2)} MB`
+                            : `${Math.max(1, Math.round(contactDoc.size / 1024))} KB`)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setContactDoc(null)}
+                          aria-label="Remove attached document"
+                          className="ml-auto shrink-0 rounded p-0.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">No document attached</span>
+                    )}
+                  </div>
+                </div>
                 {contactError && (
-                  <p className="text-xs font-medium text-rose-600">{contactError}</p>
+                  <p className="text-xs font-medium text-rose-600" role="alert">
+                    {contactError}
+                  </p>
                 )}
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2">
                   <span className="text-xs text-slate-500 text-center sm:text-left">support@univexa.in</span>
@@ -644,7 +770,11 @@ export const HomePage: React.FC = () => {
                     disabled={contactSubmitting}
                     className="w-full sm:w-auto rounded-lg bg-blue-600 px-5 py-2.5 sm:py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                   >
-                    {contactSubmitting ? 'Sending...' : 'Send Message'}
+                    {contactSubmitting
+                      ? contactDoc
+                        ? 'Uploading & Sending...'
+                        : 'Sending...'
+                      : 'Send Message'}
                   </button>
                 </div>
               </form>

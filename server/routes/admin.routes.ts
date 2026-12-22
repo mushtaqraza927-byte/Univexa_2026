@@ -59,6 +59,13 @@ const updateSettingsSchema = z.object({
   maintenanceBanner: z.string().max(400).optional(),
 });
 
+const updateInquiryStatusSchema = z.object({
+  status: z.enum(['New', 'Reviewed', 'Resolved']),
+});
+
+const VERIFICATION_DOC_BUCKET = 'college-verification-documents';
+const SAFE_INQUIRY_DOC_PATH = /^inquiries\/\d+_[0-9a-f-]{36}_[a-zA-Z0-9._-]+$/i;
+
 router.post(
   '/colleges',
   validateBody(addCollegeSchema),
@@ -480,6 +487,190 @@ router.patch(
         maintenanceBanner: data.maintenance_banner,
       },
     });
+  })
+);
+
+router.get(
+  '/inquiries',
+  asyncHandler(async (_req, res) => {
+    const supabase = getSupabaseAdmin();
+    let { data, error } = await supabase
+      .from('contact_inquiries')
+      .select('id, full_name, email, college_name, message, status, document_path, document_name, document_size, document_mime_type, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error && /document_path|column.*does not exist/i.test(error.message || '')) {
+      const fallback = await supabase
+        .from('contact_inquiries')
+        .select('id, full_name, email, college_name, message, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      data = (fallback.data ?? []).map((row) => ({
+        ...row,
+        document_path: null,
+        document_name: null,
+        document_size: null,
+        document_mime_type: null,
+      }));
+      error = fallback.error;
+    }
+
+    if (error) {
+      throw new ApiError(500, 'Failed to load interested college inquiries.');
+    }
+
+    res.json({
+      inquiries: (data ?? []).map((row) => ({
+        id: row.id,
+        name: row.full_name,
+        email: row.email,
+        college: row.college_name || '',
+        message: row.message,
+        status: row.status as 'New' | 'Reviewed' | 'Resolved',
+        documentName: row.document_name || undefined,
+        documentSize: typeof row.document_size === 'number' ? row.document_size : undefined,
+        documentMimeType: row.document_mime_type || undefined,
+        hasDocument: Boolean(row.document_path && SAFE_INQUIRY_DOC_PATH.test(row.document_path)),
+        createdAt: `${formatShortDate(row.created_at)} · ${formatShortTime(row.created_at)}`,
+      })),
+    });
+  })
+);
+
+router.get(
+  '/inquiries/:id/document-url',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const supabase = getSupabaseAdmin();
+    const { id } = req.params;
+    const mode = req.query.mode === 'view' ? 'view' : 'download';
+
+    const { data: inquiry, error } = await supabase
+      .from('contact_inquiries')
+      .select('id, full_name, college_name, document_path, document_name, document_mime_type')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error) {
+      throw new ApiError(500, 'Unable to fetch inquiry document metadata.');
+    }
+    if (!inquiry) {
+      throw new ApiError(404, 'Inquiry not found.');
+    }
+    if (
+      !inquiry.document_path ||
+      !SAFE_INQUIRY_DOC_PATH.test(inquiry.document_path) ||
+      inquiry.document_path.includes('..')
+    ) {
+      throw new ApiError(404, 'No verification document attached to this inquiry.');
+    }
+
+    const safeFileName =
+      (inquiry.document_name || 'college-verification-document.pdf')
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .slice(0, 120) || 'college-verification-document.pdf';
+
+    const { data: signed, error: signErr } = await supabase.storage
+      .from(VERIFICATION_DOC_BUCKET)
+      .createSignedUrl(
+        inquiry.document_path,
+        120,
+        mode === 'download' ? { download: safeFileName } : undefined
+      );
+
+    if (signErr || !signed?.signedUrl) {
+      throw new ApiError(500, signErr?.message || 'Unable to generate secure document link.');
+    }
+
+    await logAuditEvent({
+      actorId: req.user!.id,
+      actorRole: 'admin',
+      event: `${mode === 'download' ? 'Downloaded' : 'Viewed'} verification document for "${inquiry.college_name || inquiry.full_name}"`,
+      entityType: 'contact_inquiry',
+      entityId: id,
+    });
+
+    res.json({
+      signedUrl: signed.signedUrl,
+      fileName: safeFileName,
+      mimeType: inquiry.document_mime_type || undefined,
+    });
+  })
+);
+
+router.patch(
+  '/inquiries/:id',
+  validateBody(updateInquiryStatusSchema),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const supabase = getSupabaseAdmin();
+    const { id } = req.params;
+    const { status } = req.body as z.infer<typeof updateInquiryStatusSchema>;
+
+    const { data: updated, error } = await supabase
+      .from('contact_inquiries')
+      .update({ status })
+      .eq('id', id)
+      .select('id, college_name, full_name, status')
+      .single();
+
+    if (error || !updated) {
+      throw new ApiError(404, 'Inquiry not found.');
+    }
+
+    await logAuditEvent({
+      actorId: req.user!.id,
+      actorRole: 'admin',
+      event: `Marked interested college inquiry "${updated.college_name || updated.full_name}" as ${status}`,
+      entityType: 'contact_inquiry',
+      entityId: id,
+    });
+
+    res.json({ ok: true, status: updated.status });
+  })
+);
+
+router.delete(
+  '/inquiries/:id',
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const supabase = getSupabaseAdmin();
+    const { id } = req.params;
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from('contact_inquiries')
+      .select('id, college_name, full_name, document_path')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      throw new ApiError(404, 'Inquiry not found.');
+    }
+
+    const { error: delErr } = await supabase
+      .from('contact_inquiries')
+      .delete()
+      .eq('id', id);
+
+    if (delErr) {
+      throw new ApiError(500, 'Failed to delete inquiry.');
+    }
+
+    if (
+      existing.document_path &&
+      SAFE_INQUIRY_DOC_PATH.test(existing.document_path) &&
+      !existing.document_path.includes('..')
+    ) {
+      await supabase.storage.from(VERIFICATION_DOC_BUCKET).remove([existing.document_path]);
+    }
+
+    await logAuditEvent({
+      actorId: req.user!.id,
+      actorRole: 'admin',
+      event: `Deleted interested college inquiry from "${existing.college_name || existing.full_name}"`,
+      entityType: 'contact_inquiry',
+      entityId: id,
+    });
+
+    res.json({ ok: true });
   })
 );
 

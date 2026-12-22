@@ -1,9 +1,11 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { optionalAuthenticate } from '../middleware/authenticate.ts';
 import { asyncHandler } from '../middleware/errorHandler.ts';
+import { uploadRateLimiter } from '../middleware/rateLimiter.ts';
 import { validateBody } from '../middleware/validateRequest.ts';
-import type { AuthenticatedRequest } from '../types/api.ts';
+import { ApiError, type AuthenticatedRequest } from '../types/api.ts';
 import {
   formatShortDate,
   formatShortTime,
@@ -15,11 +17,38 @@ import {
 
 const router = Router();
 
+const MAX_VERIFICATION_DOC_BYTES = 10 * 1024 * 1024; // 10 MB bucket limit
+const VERIFICATION_DOC_BUCKET = 'college-verification-documents';
+const ALLOWED_VERIFICATION_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+]);
+const ALLOWED_VERIFICATION_EXTS = /\.(pdf|jpe?g|png)$/i;
+const SAFE_INQUIRY_DOC_PATH = /^inquiries\/\d+_[0-9a-f-]{36}_[a-zA-Z0-9._-]+$/i;
+
+const sanitizeFileName = (name: string): string =>
+  name.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'document.pdf';
+
+const contactUploadUrlSchema = z.object({
+  fileName: z.string().trim().min(1, 'File name is required').max(200),
+  mimeType: z.string().trim().min(1, 'File type is required').max(150),
+  fileSize: z
+    .number()
+    .int()
+    .positive('File cannot be empty')
+    .max(MAX_VERIFICATION_DOC_BYTES, 'Verification document must be 10 MB or smaller.'),
+});
+
 const contactSchema = z.object({
   name: z.string().trim().min(1, 'Full name is required').max(120),
   email: z.string().trim().email('Valid email address is required').max(180),
   college: z.string().trim().max(180).optional().default(''),
   message: z.string().trim().min(2, 'Message is required').max(3000),
+  documentPath: z.string().trim().max(300).optional(),
+  documentName: z.string().trim().max(200).optional(),
+  documentSize: z.number().int().positive().max(MAX_VERIFICATION_DOC_BYTES).optional(),
+  documentMimeType: z.string().trim().max(150).optional(),
 });
 
 const suspiciousOpportunitySchema = z.object({
@@ -182,23 +211,121 @@ router.get(
 );
 
 router.post(
+  '/contact/upload-url',
+  uploadRateLimiter,
+  validateBody(contactUploadUrlSchema),
+  asyncHandler(async (req, res) => {
+    const supabase = getSupabaseAdmin();
+    const { fileName, mimeType } = req.body as z.infer<typeof contactUploadUrlSchema>;
+    const normalizedMime = mimeType.toLowerCase();
+
+    if (!ALLOWED_VERIFICATION_MIMES.has(normalizedMime) || !ALLOWED_VERIFICATION_EXTS.test(fileName)) {
+      throw new ApiError(400, 'Unsupported document format. Allowed: PDF, JPG, or PNG (max 10 MB).');
+    }
+
+    const safeName = sanitizeFileName(fileName);
+    const objectPath = `inquiries/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
+
+    const { data, error } = await supabase.storage
+      .from(VERIFICATION_DOC_BUCKET)
+      .createSignedUploadUrl(objectPath);
+
+    if (error || !data) {
+      throw new ApiError(500, error?.message || 'Unable to prepare secure document upload.');
+    }
+
+    res.json({
+      bucket: VERIFICATION_DOC_BUCKET,
+      path: data.path,
+      token: data.token,
+      signedUrl: data.signedUrl,
+    });
+  })
+);
+
+router.post(
   '/contact',
+  uploadRateLimiter,
   validateBody(contactSchema),
   asyncHandler(async (req, res) => {
     const supabase = getSupabaseAdmin();
-    const { name, email, college, message } = req.body as z.infer<typeof contactSchema>;
+    const {
+      name,
+      email,
+      college,
+      message,
+      documentPath,
+      documentName,
+      documentSize,
+      documentMimeType,
+    } = req.body as z.infer<typeof contactSchema>;
 
-    const { error } = await supabase.from('contact_inquiries').insert({
+    const hasDoc = Boolean(documentPath);
+    if (hasDoc) {
+      if (!SAFE_INQUIRY_DOC_PATH.test(documentPath!) || documentPath!.includes('..')) {
+        throw new ApiError(400, 'Invalid verification document reference.');
+      }
+      if (documentMimeType && !ALLOWED_VERIFICATION_MIMES.has(documentMimeType.toLowerCase())) {
+        throw new ApiError(400, 'Unsupported verification document type. Allowed: PDF, JPG, or PNG.');
+      }
+      if (documentName && !ALLOWED_VERIFICATION_EXTS.test(documentName)) {
+        throw new ApiError(400, 'Unsupported verification document extension. Allowed: PDF, JPG, or PNG.');
+      }
+
+      const { data: existingDoc } = await supabase
+        .from('contact_inquiries')
+        .select('id')
+        .eq('document_path', documentPath!)
+        .maybeSingle();
+
+      if (existingDoc) {
+        throw new ApiError(409, 'This verification document has already been submitted.');
+      }
+    }
+
+    const basePayload = {
       full_name: name,
       email: email.toLowerCase(),
       college_name: college,
       message,
-    });
+    };
+
+    const fullPayload = hasDoc
+      ? {
+          ...basePayload,
+          document_path: documentPath!,
+          document_name: sanitizeFileName(documentName || 'verification-document.pdf'),
+          document_size: documentSize ?? null,
+          document_mime_type: documentMimeType ?? null,
+        }
+      : basePayload;
+
+    let { error } = await supabase.from('contact_inquiries').insert(fullPayload);
+
+    if (error && hasDoc && /document_path|column.*does not exist/i.test(error.message || '')) {
+      res.status(500).json({
+        error:
+          'Document storage columns are not configured yet. Please run migration 006_contact_inquiry_documents.sql in Supabase.',
+      });
+      return;
+    }
+
+    if (error && !hasDoc && /column.*does not exist/i.test(error.message || '')) {
+      const retry = await supabase.from('contact_inquiries').insert(basePayload);
+      error = retry.error;
+    }
 
     if (error) {
       res.status(500).json({ error: 'Failed to save your inquiry. Please try again.' });
       return;
     }
+
+    await logAuditEvent({
+      actorId: null,
+      actorRole: 'visitor',
+      event: `New interested college inquiry from ${college || name}${hasDoc ? ' (document attached)' : ''}`,
+      entityType: 'contact_inquiry',
+    });
 
     res.status(201).json({ ok: true, message: 'Inquiry received.' });
   })
