@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://univexa-2026-two.vercel.app/sitemap.xml

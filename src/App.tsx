@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { AuthFlow } from './components/auth/AuthFlow';
 import { SignIn } from './components/auth/SignIn';
@@ -80,6 +80,72 @@ const ToastStack: React.FC = () => {
   );
 };
 
+const CANONICAL_URL = 'https://univexa-2026-two.vercel.app/';
+
+const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+  if (typeof document === 'undefined') return;
+  let el = document.querySelector(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+};
+
+const SeoMetaSync: React.FC = () => {
+  const { page, activeRole } = useAppState();
+
+  useEffect(() => {
+    let title = 'Univexa — Connect. Collaborate. Create.';
+    let description =
+      'A unified intercollege platform connecting students, faculty, and colleges with study resources, hackathons, project teams, placements, and CareerPilot AI.';
+    let robots = 'index, follow';
+
+    if (page === 'explorer-community') {
+      title = 'Intercollege Community — Univexa';
+      description =
+        'Explore cross-campus discussions, student groups, projects, and academic updates on the Univexa Intercollege Community.';
+    } else if (page === 'explorer-career') {
+      title = 'CareerPilot AI Studio — Univexa';
+      description =
+        'Preview role-based skill-gap analysis, learning roadmaps, and ATS resume guidance powered by Univexa CareerPilot AI.';
+    } else if (page === 'login' || page === 'login-select' || page === 'register') {
+      title = 'Sign In — Univexa';
+      robots = 'noindex, nofollow';
+    } else if (page === 'dashboard') {
+      const roleLabel =
+        activeRole === 'admin'
+          ? 'Admin'
+          : activeRole === 'college'
+          ? 'College'
+          : activeRole === 'staff'
+          ? 'Staff'
+          : 'Student';
+      title = `${roleLabel} Portal — Univexa`;
+      robots = 'noindex, nofollow';
+    }
+
+    document.title = title;
+    setMetaTag('name', 'description', description);
+    setMetaTag('name', 'robots', robots);
+    setMetaTag('property', 'og:title', title);
+    setMetaTag('property', 'og:description', description);
+    setMetaTag('name', 'twitter:title', title);
+    setMetaTag('name', 'twitter:description', description);
+
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', CANONICAL_URL);
+  }, [page, activeRole]);
+
+  return null;
+};
+
 const UnivexaRouter: React.FC = () => {
   const { page, activeRole, authInitializing } = useAppState();
 
@@ -98,6 +164,7 @@ const UnivexaRouter: React.FC = () => {
 
   return (
     <>
+      <SeoMetaSync />
       {page === 'home' && <HomePage />}
       {(page === 'login-select' || page === 'register') && <AuthFlow mode="select" />}
       {page === 'login' && <SignIn />}

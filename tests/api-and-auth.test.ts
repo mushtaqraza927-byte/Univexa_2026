@@ -425,3 +425,38 @@ test('14. Password strength rules, recovery error parsing, and redirect URL sani
   );
 });
 
+test('15. SEO sitemap.xml, robots.txt, and vercel.json preserve static content types and exclude API/auth routes', async () => {
+  const sitemapPath = path.resolve(process.cwd(), 'public/sitemap.xml');
+  const robotsPath = path.resolve(process.cwd(), 'public/robots.txt');
+  const vercelPath = path.resolve(process.cwd(), 'vercel.json');
+
+  const sitemap = fs.readFileSync(sitemapPath, 'utf8');
+  assert.match(sitemap, /<loc>https:\/\/univexa-2026-two\.vercel\.app\/<\/loc>/);
+  assert.doesNotMatch(sitemap, /\/(api|admin|dashboard|login|register|career|profile)\b/i);
+
+  const robots = fs.readFileSync(robotsPath, 'utf8');
+  assert.match(robots, /Disallow:\s*\/api\//);
+  assert.match(robots, /Sitemap:\s*https:\/\/univexa-2026-two\.vercel\.app\/sitemap\.xml/);
+
+  const vercel = JSON.parse(fs.readFileSync(vercelPath, 'utf8')) as {
+    headers?: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    rewrites?: Array<{ source: string; destination: string }>;
+  };
+
+  const rewriteSource = vercel.rewrites?.[0]?.source ?? '';
+  assert.match(rewriteSource, /sitemap/);
+  assert.match(rewriteSource, /robots/);
+
+  const sitemapHeader = vercel.headers?.find((h) => h.source === '/sitemap.xml');
+  const robotsHeader = vercel.headers?.find((h) => h.source === '/robots.txt');
+  assert.match(
+    sitemapHeader?.headers.find((h) => h.key.toLowerCase() === 'content-type')?.value ?? '',
+    /application\/xml/
+  );
+  assert.match(
+    robotsHeader?.headers.find((h) => h.key.toLowerCase() === 'content-type')?.value ?? '',
+    /text\/plain/
+  );
+});
+
+
