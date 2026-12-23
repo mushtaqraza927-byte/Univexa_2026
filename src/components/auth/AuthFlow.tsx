@@ -833,7 +833,7 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
                 disabled={isLoading}
                 className="font-medium text-blue-600 hover:underline disabled:opacity-60"
               >
-                Forgot Password?
+                Create Password/Forgot Password?
               </button>
             </div>
 
