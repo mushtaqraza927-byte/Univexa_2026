@@ -1,6 +1,18 @@
 import type { AuthenticatedUser } from '../types/api.ts';
 import { formatShortDate, formatShortTime, getSupabaseAdmin } from '../utils/supabaseAdmin.ts';
 
+const EXCLUDED_STUDENT_DIRECTORY_EMAILS = new Set([
+  'admin.univexa@gmail.com',
+  'neuralnest92@gmail.com',
+  'mushtaqraza927@gmail.com',
+  'bh2546149@gmail.com',
+]);
+
+const isExcludedStudentDirectoryEmail = (email?: string | null): boolean => {
+  if (!email) return false;
+  return EXCLUDED_STUDENT_DIRECTORY_EMAILS.has(email.trim().toLowerCase());
+};
+
 export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
   const supabase = getSupabaseAdmin();
 
@@ -262,7 +274,10 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
   ]);
 
   const visibleStuProfiles = (stuProfiles ?? []).filter((sp) => {
-    const prof = sp.profiles as unknown as { account_status?: string } | null;
+    const prof = sp.profiles as unknown as { email?: string; account_status?: string } | null;
+    if (isExcludedStudentDirectoryEmail(prof?.email)) {
+      return false;
+    }
     if (user.role === 'student' && prof?.account_status && prof.account_status !== 'Active') {
       return false;
     }
@@ -271,7 +286,10 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
 
   const stuProfileUserIds = new Set<string>(visibleStuProfiles.map((sp) => sp.user_id as string));
   const extraProfileRows = (activeStudentProfiles ?? []).filter(
-    (p) => typeof p.id === 'string' && !stuProfileUserIds.has(p.id)
+    (p) =>
+      typeof p.id === 'string' &&
+      !stuProfileUserIds.has(p.id) &&
+      !isExcludedStudentDirectoryEmail(p.email as string | undefined)
   );
   const allStuUserIds = [
     ...visibleStuProfiles.map((sp) => sp.user_id as string),

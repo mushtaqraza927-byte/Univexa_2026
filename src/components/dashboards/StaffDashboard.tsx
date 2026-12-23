@@ -24,6 +24,7 @@ import {
   useAppState,
 } from '../../context/AppStateContext';
 import { EventHackathon, OpportunityScope, RegisteredStudentRecord } from '../../types/univexa';
+import { isExcludedStudentDirectoryEmail } from '../../lib/directoryFilters';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
@@ -164,7 +165,9 @@ export const StaffDashboard: React.FC = () => {
   const collegeMatchedStudents = useMemo<RegisteredStudentRecord[]>(() => {
     if (!staffCollegeNormalized) return [];
     return registeredStudents.filter(
-      (stu) => normalizeCollegeName(stu.college) === staffCollegeNormalized
+      (stu) =>
+        !isExcludedStudentDirectoryEmail(stu.email) &&
+        normalizeCollegeName(stu.college) === staffCollegeNormalized
     );
   }, [registeredStudents, staffCollegeNormalized]);
 

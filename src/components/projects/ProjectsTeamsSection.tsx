@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { getStudentIdentityKey, useAppState } from '../../context/AppStateContext';
 import { ProjectListing } from '../../types/univexa';
+import { isExcludedStudentDirectoryEmail } from '../../lib/directoryFilters';
 
 interface ProjectsTeamsSectionProps {
   externalSearch?: string;
@@ -176,17 +177,22 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
     [projects, currentStudentKey, currentEmail]
   );
 
+  const visibleRegisteredStudents = useMemo(
+    () => registeredStudents.filter((stu) => !isExcludedStudentDirectoryEmail(stu.email)),
+    [registeredStudents]
+  );
+
   const collegeFilterOptions = useMemo(() => {
     const unique = new Set<string>();
-    registeredStudents.forEach((stu) => {
+    visibleRegisteredStudents.forEach((stu) => {
       const label = stu.college.trim();
       if (label) unique.add(label);
     });
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
-  }, [registeredStudents]);
+  }, [visibleRegisteredStudents]);
 
   const filteredRegisteredStudents = useMemo(() => {
-    return registeredStudents.filter((stu) => {
+    return visibleRegisteredStudents.filter((stu) => {
       if (collegeFilter !== 'All' && stu.college.trim().toLowerCase() !== collegeFilter.toLowerCase()) {
         return false;
       }
@@ -200,7 +206,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
         stu.skills.some((sk) => sk.name.toLowerCase().includes(combinedQuery))
       );
     });
-  }, [registeredStudents, collegeFilter, combinedQuery]);
+  }, [visibleRegisteredStudents, collegeFilter, combinedQuery]);
 
   const openCreateForm = () => {
     setEditingProjectId(null);
@@ -396,7 +402,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              Registered Students ({registeredStudents.length})
+              Registered Students ({visibleRegisteredStudents.length})
             </button>
           </div>
 
@@ -625,7 +631,7 @@ export const ProjectsTeamsSection: React.FC<ProjectsTeamsSectionProps> = ({
           <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
             <GraduationCap className="mx-auto h-8 w-8 text-slate-300" />
             <p className="mt-2 text-sm font-semibold text-slate-900">
-              {registeredStudents.length === 0
+              {visibleRegisteredStudents.length === 0
                 ? 'No registered students recorded yet'
                 : 'No students match your filter'}
             </p>
