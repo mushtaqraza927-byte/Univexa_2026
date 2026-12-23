@@ -94,12 +94,103 @@ router.get(
   })
 );
 
+const assertStudentAuthorizedByCollege = async (params: {
+  email: string;
+  studentCollegeId?: string | null;
+  studentCollegeName?: string;
+  collegeList?: Array<{
+    id: string;
+    college_name: string;
+    normalized_name: string;
+    verification_status: string;
+  }>;
+}) => {
+  const supabase = getSupabaseAdmin();
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new ApiError(403, 'You are not authorized by your institute.', 'STUDENT_NOT_AUTHORIZED');
+  }
+
+  const [{ data: emailRows }, fetchedColleges] = await Promise.all([
+    supabase.from('authorized_students').select('*').ilike('email', cleanEmail),
+    params.collegeList
+      ? Promise.resolve(params.collegeList)
+      : supabase
+          .from('colleges')
+          .select('id, college_name, normalized_name, verification_status')
+          .then((res) => res.data ?? []),
+  ]);
+
+  const exactEmailMatches = (emailRows ?? []).filter(
+    (row) => typeof row.email === 'string' && row.email.trim().toLowerCase() === cleanEmail
+  );
+
+  const activeEmailMatches = exactEmailMatches.filter((row) => row.status === 'Active');
+  const suspendedEmailMatches = exactEmailMatches.filter((row) => row.status === 'Suspended');
+
+  if (activeEmailMatches.length === 0) {
+    if (suspendedEmailMatches.length > 0) {
+      throw new ApiError(
+        403,
+        'Your student account is suspended by your institution.',
+        'STUDENT_SUSPENDED'
+      );
+    }
+    throw new ApiError(403, 'You are not authorized by your institute.', 'STUDENT_NOT_AUTHORIZED');
+  }
+
+  const normStudentCollege = normalizeCollegeName(params.studentCollegeName || '');
+  const matchedPair = activeEmailMatches
+    .map((allowRow) => ({
+      allowRow,
+      college: fetchedColleges.find((c) => c.id === allowRow.college_id),
+    }))
+    .find(({ allowRow, college }) => {
+      if (!college) return false;
+      if (normStudentCollege) {
+        return college.normalized_name === normStudentCollege;
+      }
+      if (params.studentCollegeId) {
+        return allowRow.college_id === params.studentCollegeId;
+      }
+      return true;
+    });
+
+  if (!matchedPair || !matchedPair.college) {
+    throw new ApiError(403, 'You are not authorized by your institute.', 'STUDENT_NOT_AUTHORIZED');
+  }
+
+  if (matchedPair.college.verification_status === 'Suspended') {
+    throw new ApiError(
+      403,
+      'This institution account is currently suspended by Admin.',
+      'COLLEGE_SUSPENDED'
+    );
+  }
+  if (matchedPair.college.verification_status === 'Rejected') {
+    throw new ApiError(
+      403,
+      'Your institution account has been rejected.',
+      'COLLEGE_REJECTED'
+    );
+  }
+
+  return matchedPair;
+};
+
 router.get(
   '/bootstrap',
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.');
     assertWorkspaceBootstrapAllowed(req.user);
+    if (req.user.role === 'student') {
+      await assertStudentAuthorizedByCollege({
+        email: req.user.email,
+        studentCollegeId: req.user.collegeId,
+        studentCollegeName: req.user.collegeName,
+      });
+    }
     const state = await buildWorkspaceBootstrap(req.user);
     res.json(state);
   })
@@ -545,49 +636,20 @@ router.post(
 
     // ---------------- STUDENT ROLE ----------------
     const cleanUsn = effectiveUsnInput.toUpperCase();
-    const [stuByEmailRes, stuByRollRes] = await Promise.all([
-      supabase.from('authorized_students').select('*').ilike('email', cleanEmail),
-      cleanUsn
-        ? supabase.from('authorized_students').select('*').ilike('roll_no', cleanUsn)
-        : Promise.resolve({ data: [] as Array<Record<string, any>> }),
-    ]);
+    const { data: existingStudentProf } = await supabase
+      .from('student_profiles')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
 
-    const seenAllowIds = new Set<string>();
-    const stuAllowRows = [...(stuByEmailRes.data ?? []), ...(stuByRollRes.data ?? [])].filter(
-      (row) => {
-        if (!row?.id || seenAllowIds.has(row.id)) return false;
-        seenAllowIds.add(row.id);
-        return true;
-      }
-    );
-
-    const activeStuAllow = stuAllowRows.find((s) => s.status === 'Active');
-    const suspendedStuAllow = stuAllowRows.find((s) => s.status === 'Suspended');
-
-    if (suspendedStuAllow) {
-      throw new ApiError(403, 'Your student account is suspended by your institution.');
-    }
-
-    const matchedCol = activeStuAllow
-      ? collegeList.find((c) => c.id === activeStuAllow.college_id)
-      : findCollegeByInput();
-
-    if (matchedCol?.verification_status === 'Suspended') {
-      throw new ApiError(403, 'This institution account is currently suspended by Admin.');
-    }
-
-    if (body.mode === 'login' && !activeStuAllow && metaRequestedRole !== 'student') {
-      const { data: existingStuProf } = await supabase
-        .from('student_profiles')
-        .select('college_id, college_name')
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      // Allow any already-authenticated non-suspended student (including Google OAuth / pre-existing accounts)
-      if (!existingStuProf && !matchedCol && user.role !== 'student') {
-        throw new ApiError(403, 'You are not authorized by your institution yet.');
-      }
-    }
+    const { allowRow: activeStuAllow, college: matchedCol } =
+      await assertStudentAuthorizedByCollege({
+        email: cleanEmail,
+        studentCollegeId: existingStudentProf?.college_id ?? user.collegeId,
+        studentCollegeName:
+          effectiveCollegeInput || existingStudentProf?.college_name || user.collegeName || '',
+        collegeList,
+      });
 
     if (matchedCol) {
       const { data: existingStuMembership } = await supabase
@@ -635,12 +697,6 @@ router.post(
         { onConflict: 'user_id,college_id' }
       );
     }
-
-    const { data: existingStudentProf } = await supabase
-      .from('student_profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle();
 
     const { error: studentDetailsErr } = await supabase.from('student_profiles').upsert(
       {
