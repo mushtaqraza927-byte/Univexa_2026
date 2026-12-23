@@ -543,8 +543,11 @@ export const HomePage: React.FC = () => {
               <ul className="mt-3 space-y-2.5 text-sm text-slate-300">
                 <li className="flex items-center gap-2">
                   <Mail className="h-3.5 w-3.5 text-blue-300 shrink-0" />
-                  <a href="mailto:support@univexa.in" className="hover:text-white transition-colors">
-                    support@univexa.in
+                  <a
+                    href="mailto:jessicathomas0206@gmail.com"
+                    className="hover:text-white transition-colors"
+                  >
+                    jessicathomas0206@gmail.com
                   </a>
                 </li>
                 <li className="flex items-center gap-2">
