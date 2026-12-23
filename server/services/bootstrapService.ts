@@ -257,12 +257,18 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
 
   const stuProfilesQuery = supabase
     .from('student_profiles')
-    .select('*, profiles!inner(id, full_name, email, role, account_status)');
+    .select('*, profiles!inner(id, full_name, email, role, account_status)')
+    .eq('profiles.role', 'student');
   if ((user.role === 'college' || user.role === 'staff') && user.collegeId) {
     stuProfilesQuery.eq('college_id', user.collegeId);
   }
 
-  const [{ data: stuProfiles }, { data: activeStudentProfiles }] = await Promise.all([
+  const [
+    { data: stuProfiles },
+    { data: activeStudentProfiles },
+    { data: allStaffProfiles },
+    { data: allAuthorizedStaff },
+  ] = await Promise.all([
     stuProfilesQuery,
     user.role === 'student' || user.role === 'admin'
       ? supabase
@@ -271,11 +277,41 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
           .eq('role', 'student')
           .eq('account_status', 'Active')
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    supabase.from('staff_profiles').select('user_id'),
+    supabase.from('authorized_staff').select('email'),
   ]);
 
+  const staffUserIds = new Set<string>(
+    (allStaffProfiles ?? [])
+      .map((s) => s.user_id as string | undefined)
+      .filter((id): id is string => Boolean(id))
+  );
+  const staffEmails = new Set<string>(
+    (allAuthorizedStaff ?? [])
+      .map((s) => (typeof s.email === 'string' ? s.email.trim().toLowerCase() : ''))
+      .filter(Boolean)
+  );
+
+  const isExcludedFromStudentDirectory = (
+    userId?: string | null,
+    email?: string | null
+  ): boolean => {
+    if (userId && staffUserIds.has(userId)) return true;
+    const normalizedEmail = email ? email.trim().toLowerCase() : '';
+    if (!normalizedEmail) return false;
+    return isExcludedStudentDirectoryEmail(normalizedEmail) || staffEmails.has(normalizedEmail);
+  };
+
   const visibleStuProfiles = (stuProfiles ?? []).filter((sp) => {
-    const prof = sp.profiles as unknown as { email?: string; account_status?: string } | null;
-    if (isExcludedStudentDirectoryEmail(prof?.email)) {
+    const prof = sp.profiles as unknown as {
+      email?: string;
+      role?: string;
+      account_status?: string;
+    } | null;
+    if (prof?.role && prof.role !== 'student') {
+      return false;
+    }
+    if (isExcludedFromStudentDirectory(sp.user_id as string | undefined, prof?.email)) {
       return false;
     }
     if (user.role === 'student' && prof?.account_status && prof.account_status !== 'Active') {
@@ -289,7 +325,7 @@ export const buildWorkspaceBootstrap = async (user: AuthenticatedUser) => {
     (p) =>
       typeof p.id === 'string' &&
       !stuProfileUserIds.has(p.id) &&
-      !isExcludedStudentDirectoryEmail(p.email as string | undefined)
+      !isExcludedFromStudentDirectory(p.id, p.email as string | undefined)
   );
   const allStuUserIds = [
     ...visibleStuProfiles.map((sp) => sp.user_id as string),
