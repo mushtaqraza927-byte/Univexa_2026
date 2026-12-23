@@ -352,7 +352,7 @@ interface AppContextValue extends WorkspaceState {
   reviewPendingCollege: (id: string, status: 'Approved' | 'Rejected' | 'Suspended') => void;
   updateUserRoleOrStatus: (
     id: string,
-    updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
+    updates: Pick<PlatformUserRecord, 'status'>
   ) => void;
   moderateReportedItem: (id: string, status: 'Dismissed' | 'Removed') => void;
   reportContent: (payload: {
@@ -2142,7 +2142,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateUserRoleOrStatus = (
     id: string,
-    updates: Partial<Pick<PlatformUserRecord, 'role' | 'status'>>
+    updates: Pick<PlatformUserRecord, 'status'>
   ) => {
     void (async () => {
       try {

@@ -784,18 +784,9 @@ export const AdminDashboard: React.FC = () => {
                       </td>
                       <td className="py-3 pr-4 text-slate-600">{u.organization}</td>
                       <td className="py-3 pr-4">
-                        <select
-                          value={u.role}
-                          onChange={(e) =>
-                            updateUserRoleOrStatus(u.id, { role: e.target.value as UserRole })
-                          }
-                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium capitalize"
-                        >
-                          <option value="student">Student</option>
-                          <option value="staff">Staff</option>
-                          <option value="college">College</option>
-                          <option value="admin">Admin</option>
-                        </select>
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-xs font-medium capitalize text-slate-700">
+                          {u.role}
+                        </span>
                       </td>
                       <td className="py-3 pr-4">
                         <span

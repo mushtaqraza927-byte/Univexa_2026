@@ -38,8 +38,7 @@ const reviewCollegeSchema = z.object({
 });
 
 const updateUserSchema = z.object({
-  role: z.enum(['student', 'college', 'staff', 'admin']).optional(),
-  status: z.enum(['Active', 'Suspended']).optional(),
+  status: z.enum(['Active', 'Suspended']),
 });
 
 const moderateItemSchema = z.object({
@@ -308,11 +307,9 @@ router.patch(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const supabase = getSupabaseAdmin();
     const { id } = req.params;
-    const { role, status } = req.body as z.infer<typeof updateUserSchema>;
+    const { status } = req.body as z.infer<typeof updateUserSchema>;
 
-    const patch: Record<string, string> = {};
-    if (role) patch.role = role;
-    if (status) patch.account_status = status;
+    const patch: Record<string, string> = { account_status: status };
 
     const { data: updated, error } = await supabase
       .from('profiles')
