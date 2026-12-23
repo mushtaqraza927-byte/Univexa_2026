@@ -26,6 +26,7 @@ import {
 import { EventHackathon, OpportunityScope, SkillItem } from '../../types/univexa';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
+import { PasswordSettingsCard } from '../common/PasswordSettingsCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { DownloadableImage } from '../common/DownloadableImage';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
@@ -1220,6 +1221,7 @@ export const StudentDashboard: React.FC = () => {
           <AppearanceSettingCard
             onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
           />
+          <PasswordSettingsCard onNotify={notify} />
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
             <h1 className="font-display text-lg font-bold text-slate-950">Student Preferences</h1>
             <p className="text-xs text-slate-500">

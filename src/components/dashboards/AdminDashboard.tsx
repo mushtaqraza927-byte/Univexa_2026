@@ -16,6 +16,7 @@ import { useAppState } from '../../context/AppStateContext';
 import { PendingCollege, UserRole } from '../../types/univexa';
 import { InterestedCollegesTab } from '../admin/InterestedCollegesTab';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
+import { PasswordSettingsCard } from '../common/PasswordSettingsCard';
 import { DashboardShell, NavItem } from '../layout/DashboardShell';
 
 const ADMIN_NAV: NavItem[] = [
@@ -991,6 +992,7 @@ export const AdminDashboard: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-6 space-y-6">
             <AppearanceSettingCard />
+            <PasswordSettingsCard onNotify={notify} />
             <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
               <h1 className="font-display text-lg font-bold text-slate-950">System Settings</h1>
               <div className="divide-y divide-slate-100 text-sm">

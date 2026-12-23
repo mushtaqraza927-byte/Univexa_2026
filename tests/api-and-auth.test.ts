@@ -13,6 +13,12 @@ import { authorizeRole, requireApprovedInstitutionAccess } from '../server/middl
 import { assertWorkspaceBootstrapAllowed } from '../server/routes/auth.routes.ts';
 import type { AuthenticatedRequest, AuthenticatedUser } from '../server/types/api.ts';
 import { buildApiUrlWithBase, normalizeApiBaseUrl } from '../src/lib/apiClient.ts';
+import {
+  getPasswordChecks,
+  getPasswordRecoveryRedirectUrl,
+  parseRecoveryErrorMessage,
+  validatePasswordStrength,
+} from '../src/lib/passwordPolicy.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -366,3 +372,56 @@ test('12. URL normalization & database security migration 004 completeness check
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.is_admin\(\) FROM PUBLIC, anon;/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.is_admin\(\) TO authenticated, service_role;/);
 });
+
+test('13. POST /api/auth/verify-password rejects unauthenticated requests with CORS', async () => {
+  const res = await fetch(`${baseUrl}/api/auth/verify-password`, {
+    method: 'POST',
+    headers: {
+      Origin: VERCEL_ORIGIN_PRIMARY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ currentPassword: 'AnySyntheticPassword@1' }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get('access-control-allow-origin'), VERCEL_ORIGIN_PRIMARY);
+});
+
+test('14. Password strength rules, recovery error parsing, and redirect URL sanitization', async () => {
+  assert.equal(validatePasswordStrength(''), 'Please enter a password.');
+  assert.ok(validatePasswordStrength('Short@1') !== null);
+  assert.ok(validatePasswordStrength('alllower123@') !== null);
+  assert.ok(validatePasswordStrength('ALLUPPER123@') !== null);
+  assert.ok(validatePasswordStrength('NoNumberHere@') !== null);
+  assert.ok(validatePasswordStrength('NoSpecial1234') !== null);
+  assert.equal(validatePasswordStrength('ValidPass@2026'), null);
+
+  const checks = getPasswordChecks('ValidPass@2026');
+  assert.equal(checks.every((c) => c.met), true);
+
+  const expiredMsg = parseRecoveryErrorMessage({
+    error: 'access_denied',
+    errorCode: 'otp_expired',
+    errorDescription: 'Email link is invalid or has expired',
+  });
+  assert.match(expiredMsg, /expired|already been used/i);
+
+  const invalidMsg = parseRecoveryErrorMessage({
+    error: 'access_denied',
+    errorDescription: 'Invalid+token',
+  });
+  assert.equal(invalidMsg, 'Invalid token');
+
+  assert.equal(
+    getPasswordRecoveryRedirectUrl('', 'https://univexa-2026-two.vercel.app/login'),
+    'https://univexa-2026-two.vercel.app'
+  );
+  assert.equal(
+    getPasswordRecoveryRedirectUrl('http://localhost:3000/reset', ''),
+    'http://localhost:3000'
+  );
+  assert.equal(
+    getPasswordRecoveryRedirectUrl('javascript:alert(1)', ''),
+    undefined
+  );
+});
+

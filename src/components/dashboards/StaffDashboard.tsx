@@ -27,6 +27,7 @@ import { EventHackathon, OpportunityScope, RegisteredStudentRecord } from '../..
 import { isExcludedStudentDirectoryEmail } from '../../lib/directoryFilters';
 import { CareerPilotView } from '../career/CareerPilotView';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
+import { PasswordSettingsCard } from '../common/PasswordSettingsCard';
 import { CollegeAnnouncementsSection } from '../common/CollegeAnnouncementsSection';
 import { DownloadableImage } from '../common/DownloadableImage';
 import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
@@ -1600,6 +1601,7 @@ export const StaffDashboard: React.FC = () => {
           <AppearanceSettingCard
             onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
           />
+          <PasswordSettingsCard onNotify={notify} />
           <form
             onSubmit={handleSaveStaffSettings}
             className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"

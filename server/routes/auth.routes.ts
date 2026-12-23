@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.ts';
@@ -7,7 +8,12 @@ import { authRateLimiter } from '../middleware/rateLimiter.ts';
 import { validateBody } from '../middleware/validateRequest.ts';
 import { buildWorkspaceBootstrap } from '../services/bootstrapService.ts';
 import { ApiError, type AuthenticatedRequest, type AuthenticatedUser } from '../types/api.ts';
-import { getSupabaseAdmin, logAuditEvent, normalizeCollegeName } from '../utils/supabaseAdmin.ts';
+import {
+  getSupabaseAdmin,
+  getSupabaseConfig,
+  logAuditEvent,
+  normalizeCollegeName,
+} from '../utils/supabaseAdmin.ts';
 
 const router = Router();
 
@@ -86,11 +92,62 @@ const adminBootstrapSchema = z.object({
   password: z.string().min(8),
 });
 
+const verifyPasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required.').max(256),
+});
+
 router.get(
   '/me',
   authenticate,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     res.json({ user: req.user });
+  })
+);
+
+/**
+ * Verifies the signed-in user's current password server-side using an ephemeral,
+ * non-persisted Supabase Auth client so the caller's active session is untouched.
+ * Never accepts a target email from the request body and never logs/stores passwords.
+ */
+router.post(
+  '/verify-password',
+  authRateLimiter,
+  authenticate,
+  validateBody(verifyPasswordSchema),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const user = req.user;
+    if (!user?.email) {
+      throw new ApiError(401, 'Authentication required.', 'UNAUTHORIZED');
+    }
+
+    const { url, anonKey } = getSupabaseConfig();
+    if (!url || !anonKey) {
+      throw new ApiError(
+        503,
+        'Supabase authentication is not configured on the server.',
+        'SUPABASE_NOT_CONFIGURED'
+      );
+    }
+
+    const { currentPassword } = req.body as z.infer<typeof verifyPasswordSchema>;
+    const ephemeralClient = createClient(url, anonKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+
+    const { data, error } = await ephemeralClient.auth.signInWithPassword({
+      email: user.email.trim().toLowerCase(),
+      password: currentPassword,
+    });
+
+    if (error || !data?.session || data.user?.id !== user.id) {
+      throw new ApiError(401, 'Current password is incorrect.', 'INVALID_CURRENT_PASSWORD');
+    }
+
+    await ephemeralClient.auth.signOut().catch(() => {});
+    res.json({ verified: true });
   })
 );
 

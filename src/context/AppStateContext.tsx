@@ -23,6 +23,7 @@ import {
   INITIAL_SUSPICIOUS_OPPORTUNITIES,
 } from '../data/seedData';
 import { apiFetch, dataUrlToFile, onSessionExpired, uploadSignedFile } from '../lib/apiClient';
+import { parseRecoveryErrorMessage } from '../lib/passwordPolicy';
 import { isSupabaseConfigured, supabase } from '../supabaseClient.js';
 import {
   ActivityLogEntry,
@@ -385,6 +386,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authInitializing, setAuthInitializing] = useState<boolean>(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const isPasswordRecoveryRef = useRef<boolean>(false);
+  isPasswordRecoveryRef.current = isPasswordRecovery;
   const [authError, setAuthError] = useState<string | null>(null);
   const [publicColleges, setPublicColleges] = useState<PublicCollegeItem[]>([]);
   const [page, setPage] = useState<AppPage>('home');
@@ -589,7 +592,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       },
       isOAuthUrlCallback: boolean
     ): Promise<void> => {
-      if (cancelled) return Promise.resolve();
+      if (cancelled || isPasswordRecoveryRef.current) return Promise.resolve();
       if (oauthPromiseRef.current) return oauthPromiseRef.current;
 
       const task = (async () => {
@@ -671,13 +674,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const hashParams = new URLSearchParams(
             window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
           );
+          const oauthErr = searchParams.get('error') || hashParams.get('error');
+          const oauthErrCode = searchParams.get('error_code') || hashParams.get('error_code');
           const oauthErrDesc =
-            searchParams.get('error_description') ||
-            hashParams.get('error_description') ||
-            searchParams.get('error') ||
-            hashParams.get('error');
-          if (oauthErrDesc) {
-            const decodedErr = oauthErrDesc.replace(/\+/g, ' ');
+            searchParams.get('error_description') || hashParams.get('error_description');
+          if (oauthErr || oauthErrCode || oauthErrDesc) {
+            const decodedErr = parseRecoveryErrorMessage({
+              error: oauthErr,
+              errorCode: oauthErrCode,
+              errorDescription: oauthErrDesc,
+            });
             setAuthError(decodedErr);
             notify(decodedErr);
             try {
@@ -721,13 +727,29 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const { data } = await supabase.auth.getSession();
         const session = data.session;
         if (!session || cancelled) {
+          if (hasRecoveryUrlParams && !cancelled) {
+            const expiredMsg =
+              'This password reset link is invalid, expired, or has already been used. Please request a new reset email.';
+            setAuthError(expiredMsg);
+            notify(expiredMsg);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              try {
+                window.history.replaceState({}, '', window.location.pathname || '/');
+              } catch {
+                // Ignore history restrictions
+              }
+            }
+            setPage('login');
+            return;
+          }
           if (oauthPromiseRef.current) {
             await oauthPromiseRef.current;
           }
           return;
         }
 
-        if (hasRecoveryUrlParams) {
+        if (hasRecoveryUrlParams || isPasswordRecoveryRef.current) {
+          isPasswordRecoveryRef.current = true;
           setIsPasswordRecovery(true);
           if (typeof window !== 'undefined' && window.history?.replaceState) {
             try {
@@ -767,7 +789,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
       if (event === 'PASSWORD_RECOVERY') {
+        isPasswordRecoveryRef.current = true;
         setIsPasswordRecovery(true);
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+          try {
+            window.history.replaceState({}, '', window.location.pathname || '/');
+          } catch {
+            // Ignore history restrictions
+          }
+        }
         setPage('login');
         return;
       }
@@ -778,6 +808,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           !suppressSignOutRedirectRef.current &&
           wasOnDashboard;
         suppressSignOutRedirectRef.current = false;
+        isPasswordRecoveryRef.current = false;
         setIsPasswordRecovery(false);
         setCurrentUserId(null);
         setActiveRole(null);
@@ -789,10 +820,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       } else if (event === 'SIGNED_IN' && session && !manualAuthInFlightRef.current) {
         const isRecovery =
-          typeof window !== 'undefined' &&
-          (window.location.hash.includes('type=recovery') ||
-            window.location.search.includes('type=recovery'));
+          isPasswordRecoveryRef.current ||
+          (typeof window !== 'undefined' &&
+            (window.location.hash.includes('type=recovery') ||
+              window.location.search.includes('type=recovery')));
         if (isRecovery) {
+          isPasswordRecoveryRef.current = true;
           setIsPasswordRecovery(true);
           setPage('login');
           return;

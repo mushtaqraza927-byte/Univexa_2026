@@ -15,6 +15,12 @@ import { useAppState } from '../../context/AppStateContext';
 import { UserRole } from '../../types/univexa';
 import { UnivexaLogo } from '../common/BrandMark';
 import { apiFetch } from '../../lib/apiClient';
+import {
+  getPasswordChecks,
+  getPasswordRecoveryRedirectUrl,
+  parseRecoveryErrorMessage,
+  validatePasswordStrength,
+} from '../../lib/passwordPolicy';
 import { isSupabaseConfigured, supabase } from '../../supabaseClient.js';
 
 const ROLE_META: Record<
@@ -86,6 +92,9 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -95,10 +104,17 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
   const RoleIcon = meta.Icon;
   const isAdminMode = selectedAuthRole === 'admin';
   const displayError = errorMsg || authError || '';
+  const newPasswordChecks = getPasswordChecks(newPassword);
 
   useEffect(() => {
     setErrorMsg('');
-  }, [mode, isPasswordRecovery, selectedAuthRole]);
+  }, [mode, isPasswordRecovery, selectedAuthRole, forgotMode]);
+
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setForgotMode(false);
+    }
+  }, [isPasswordRecovery]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,10 +130,9 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanPassword = password.trim();
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    if (!cleanEmail || !cleanPassword) {
+    if (!cleanEmail || !password.trim()) {
       setErrorMsg('Please enter your email and password.');
       return;
     }
@@ -126,6 +141,8 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
       setErrorMsg('Please enter a valid email address.');
       return;
     }
+
+    const cleanPassword = password;
 
     try {
       if (rememberMe) {
@@ -235,26 +252,47 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
     }
   };
 
-  const handleForgotPassword = async () => {
+  const handleOpenForgotPassword = () => {
     setErrorMsg('');
+    setAuthError(null);
+    setInfoMsg('');
+    setForgotMode(true);
+  };
+
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setAuthError(null);
+    setInfoMsg('');
     if (!isSupabaseConfigured) {
-      setErrorMsg('Supabase is not configured.');
+      setErrorMsg(
+        'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.'
+      );
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setErrorMsg('Enter your registered email address first, then click Forgot Password.');
+      setErrorMsg('Please enter a valid registered email address.');
       return;
     }
     setIsLoading(true);
     try {
+      const configuredSiteUrl =
+        typeof import.meta !== 'undefined' && typeof import.meta.env?.VITE_SITE_URL === 'string'
+          ? import.meta.env.VITE_SITE_URL
+          : '';
+      const redirectTo = getPasswordRecoveryRedirectUrl(
+        configuredSiteUrl,
+        typeof window !== 'undefined' ? window.location.origin : ''
+      );
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        redirectTo,
       });
       if (error) {
         setErrorMsg(error.message);
       } else {
-        setInfoMsg(`Password reset instructions sent to ${cleanEmail}.`);
+        const msg = `If an account exists for ${cleanEmail}, a password reset link has been sent. Please check your inbox and spam folder.`;
+        setInfoMsg(msg);
         notify(`Password reset instructions sent to ${cleanEmail}.`);
       }
     } catch (err: unknown) {
@@ -315,30 +353,44 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
   const handlePasswordRecoverySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setAuthError(null);
     setInfoMsg('');
-    const trimmed = newPassword.trim();
-    if (trimmed.length < 8) {
-      setErrorMsg('Password must consist of at least 8 characters.');
+
+    const strengthError = validatePasswordStrength(newPassword);
+    if (strengthError) {
+      setErrorMsg(strengthError);
       return;
     }
-    if (!/[^a-zA-Z0-9\s]/.test(trimmed)) {
-      setErrorMsg('Password must contain at least one special character (e.g. @, #, $, %, etc.).');
-      return;
-    }
-    if (trimmed !== confirmNewPassword.trim()) {
+    if (newPassword !== confirmNewPassword) {
       setErrorMsg('Passwords do not match.');
       return;
     }
+
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: trimmed });
-      if (error) {
-        setErrorMsg(error.message);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) {
+        setErrorMsg(
+          'This password reset link is invalid, expired, or has already been used. Please request a new reset email.'
+        );
         return;
       }
+
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        const friendly = parseRecoveryErrorMessage({ errorDescription: error.message });
+        setErrorMsg(
+          /same password/i.test(error.message)
+            ? 'New password must be different from your current password.'
+            : friendly
+        );
+        return;
+      }
+
       setIsPasswordRecovery(false);
       setNewPassword('');
       setConfirmNewPassword('');
+      setPassword('');
       setSuppressSignOutRedirect(true);
       await supabase.auth.signOut().catch(() => {});
       const okMsg = 'Your password has been updated. Please sign in with your new password.';
@@ -352,13 +404,27 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
     }
   };
 
+  const handleCancelPasswordRecovery = async (openForgot = false) => {
+    setErrorMsg('');
+    setAuthError(null);
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setIsPasswordRecovery(false);
+    setSuppressSignOutRedirect(true);
+    await supabase.auth.signOut().catch(() => {});
+    if (openForgot) {
+      setForgotMode(true);
+    }
+    navigateTo('login', { role: selectedAuthRole });
+  };
+
   if (isPasswordRecovery) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-12">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-sm">
           <div className="flex flex-col items-center text-center">
             <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
-            <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">Set New Password</h1>
+            <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">Reset Password</h1>
             <p className="mt-1 text-xs text-slate-500">
               Create a strong new password for your Univexa account.
             </p>
@@ -366,42 +432,82 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
 
           <form onSubmit={handlePasswordRecoverySubmit} className="mt-6 space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+              <label
+                htmlFor="recovery-new-password"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                New Password
+              </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  id="recovery-new-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min. 8 chars & 1 special character"
+                  placeholder="Enter new password"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowNewPassword((v) => !v)}
+                  aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label
+                htmlFor="recovery-confirm-password"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
                 Confirm New Password
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  id="recovery-confirm-password"
+                  type={showConfirmNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   placeholder="Re-enter new password"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-10 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmNewPassword((v) => !v)}
+                  aria-label={
+                    showConfirmNewPassword ? 'Hide confirm password' : 'Show confirm password'
+                  }
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showConfirmNewPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
               </div>
             </div>
+
+            <ul className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 space-y-1 text-[11px]">
+              {newPasswordChecks.map((rule) => (
+                <li
+                  key={rule.id}
+                  className={rule.met ? 'text-emerald-700 font-medium' : 'text-slate-500'}
+                >
+                  {rule.met ? '✓ ' : '• '}
+                  {rule.label}
+                </li>
+              ))}
+            </ul>
 
             <button
               type="submit"
@@ -416,7 +522,103 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
           </form>
 
           {displayError && (
-            <p className="mt-3 text-center text-xs font-medium text-rose-600" role="alert">
+            <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs font-medium text-rose-700" role="alert">
+              <p>{displayError}</p>
+              <button
+                type="button"
+                onClick={() => void handleCancelPasswordRecovery(true)}
+                className="mt-1.5 font-semibold text-rose-800 underline hover:text-rose-950"
+              >
+                Request a new reset link
+              </button>
+            </div>
+          )}
+
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => void handleCancelPasswordRecovery(false)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (forgotMode) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 shadow-sm">
+          <div className="mb-4 flex items-center justify-start">
+            <button
+              type="button"
+              onClick={() => {
+                setForgotMode(false);
+                setErrorMsg('');
+                setInfoMsg('');
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Login
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center text-center">
+            <UnivexaLogo showTagline onClick={() => navigateTo('home')} />
+            <h1 className="mt-6 font-display text-2xl font-bold text-slate-950">Forgot Password</h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Enter your registered email address and we&apos;ll send you a password reset link.
+            </p>
+          </div>
+
+          <form onSubmit={handleForgotPasswordSubmit} className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="forgot-email"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Registered Email
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  id="forgot-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your registered email"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {isLoading && (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              )}
+              Send Reset Link
+            </button>
+          </form>
+
+          {infoMsg && (
+            <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-medium text-emerald-800">
+              {infoMsg}
+            </div>
+          )}
+
+          {displayError && (
+            <p className="mt-4 text-center text-xs font-medium text-rose-600" role="alert">
               {displayError}
             </p>
           )}
@@ -627,7 +829,7 @@ export const AuthFlow: React.FC<{ mode?: 'select' | 'login' | 'register' }> = ({
               </label>
               <button
                 type="button"
-                onClick={handleForgotPassword}
+                onClick={handleOpenForgotPassword}
                 disabled={isLoading}
                 className="font-medium text-blue-600 hover:underline disabled:opacity-60"
               >

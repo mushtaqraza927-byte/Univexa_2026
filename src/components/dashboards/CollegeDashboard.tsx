@@ -24,6 +24,7 @@ import {
 } from '../../context/AppStateContext';
 import { EventHackathon, OpportunityScope } from '../../types/univexa';
 import { AppearanceSettingCard } from '../common/AppearanceSettingCard';
+import { PasswordSettingsCard } from '../common/PasswordSettingsCard';
 import { DownloadableImage } from '../common/DownloadableImage';
 import { PlacementUploadPanel } from '../common/PlacementUploadPanel';
 import { StudyMaterialsSection } from '../common/StudyMaterialsSection';
@@ -2044,6 +2045,7 @@ export const CollegeDashboard: React.FC = () => {
           <AppearanceSettingCard
             onToggleNotify={(isDark) => notify(isDark ? 'Dark mode enabled.' : 'Light mode enabled.')}
           />
+          <PasswordSettingsCard onNotify={notify} />
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
             <h1 className="font-display text-lg font-bold text-slate-950">College Portal Settings</h1>
             <div className="divide-y divide-slate-100 text-sm">
